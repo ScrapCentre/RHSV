@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Plus_Jakarta_Sans } from "next/font/google"
 import LoadingScreen from "@/components/LoadingScreen"
 import { useTranslations, useLocale } from "next-intl"
+import { trackEvent } from "@/lib/analytics"
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -54,6 +55,10 @@ export default function ContactClient() {
     setIsSubmitting(true)
     await new Promise((resolve) => setTimeout(resolve, 2000))
     setIsSubmitting(false)
+    trackEvent("generate_lead", {
+      lead_channel: "contact_form",
+      page_path: window.location.pathname,
+    })
     alert(t("form.successAlert"))
     setFormData({ name: "", phone: "", message: "" })
   }

@@ -27,6 +27,7 @@ export default function WhatsAppFloatingButton() {
                         href={whatsappUrl}
                         target="_blank"
                         rel="noopener noreferrer"
+                        data-analytics-location="floating_button"
                         className="flex items-center justify-center w-14 h-14 bg-[#25D366] text-white rounded-full shadow-lg hover:shadow-xl transition-shadow duration-300"
                         initial={{ scale: 0, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
