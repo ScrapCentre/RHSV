@@ -851,14 +851,19 @@ export default function ValuationWizardCard() {
     }
 
     const nextStep = (overrideBuyNew?: string | React.MouseEvent) => {
+        const buyNewState = (overrideBuyNew && typeof overrideBuyNew === "string") ? overrideBuyNew : formData.buyNew;
+        const buyNewChoice =
+            serviceType === "scrap" && step === 2 && (buyNewState === "yes" || buyNewState === "no")
+                ? buyNewState
+                : undefined;
         trackEvent("valuation_step_completed", {
             service_type: serviceType || "unknown",
             step_number: step,
             step_name: getWizardStepName(serviceType, step),
+            buy_new_choice: buyNewChoice,
             page_path: window.location.pathname,
         })
         setDirection(1)
-        const buyNewState = (overrideBuyNew && typeof overrideBuyNew === "string") ? overrideBuyNew : formData.buyNew;
         // In Scrap flow, if at 'Buy New' step (step 2) and user says 'no', skip 'Desired Brand/Model' (step 3) and go to Vehicle Location (now step 4)
         if (serviceType === "scrap" && step === 2 && buyNewState === "no") {
             setStep(4)
@@ -1171,9 +1176,14 @@ export default function ValuationWizardCard() {
                     page_path: window.location.pathname,
                 });
             }
+            const buyNewChoice =
+                serviceType === "scrap" && (formData.buyNew === "yes" || formData.buyNew === "no")
+                    ? formData.buyNew
+                    : undefined;
             trackEvent("generate_lead", {
                 lead_channel: "valuation_wizard",
                 service_type: serviceType || "unknown",
+                buy_new_choice: buyNewChoice,
                 currency: "INR",
                 value: estimatedValue,
                 page_path: window.location.pathname,
