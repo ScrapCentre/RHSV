@@ -969,29 +969,16 @@ export default function ValuationWizardCard() {
         })
     }
 
-<<<<<<< HEAD
     const nextStep = () => {
-        setDirection(1)
-        // In Scrap flow, after Verify Vehicle Details (step 1), go directly to Unlock Valuation (step 4)
-        if (serviceType === "scrap" && step === 1) {
-=======
-    const nextStep = (overrideBuyNew?: string | React.MouseEvent) => {
-        const buyNewState = (overrideBuyNew && typeof overrideBuyNew === "string") ? overrideBuyNew : formData.buyNew;
-        const buyNewChoice =
-            serviceType === "scrap" && step === 2 && (buyNewState === "yes" || buyNewState === "no")
-                ? buyNewState
-                : undefined;
         trackEvent("valuation_step_completed", {
             service_type: serviceType || "unknown",
             step_number: step,
             step_name: getWizardStepName(serviceType, step),
-            buy_new_choice: buyNewChoice,
             page_path: window.location.pathname,
         })
         setDirection(1)
-        // In Scrap flow, if at 'Buy New' step (step 2) and user says 'no', skip 'Desired Brand/Model' (step 3) and go to Vehicle Location (now step 4)
-        if (serviceType === "scrap" && step === 2 && buyNewState === "no") {
->>>>>>> 0f829661408123aac68abb3b80c8e3e68e8f7bd1
+        // In Scrap flow, after Verify Vehicle Details (step 1), go directly to Unlock Valuation (step 4)
+        if (serviceType === "scrap" && step === 1) {
             setStep(4)
         } else {
             setStep(s => s + 1)
