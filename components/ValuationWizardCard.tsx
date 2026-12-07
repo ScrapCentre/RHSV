@@ -24,6 +24,29 @@ import {
 
 
 import { indiaData, states as STATES } from "@/lib/india-data"
+import { trackEvent } from "@/lib/analytics"
+
+const getWizardStepName = (serviceType: string, step: number): string => {
+    if (serviceType === "scrap") {
+        const names: Record<number, string> = {
+            0: "reg_lookup",
+            1: "vehicle_details",
+            2: "buy_new_question",
+            3: "desired_new_car",
+            4: "phone_otp",
+        };
+        return names[step] ?? `scrap_step_${step}`;
+    }
+    if (serviceType === "buy") {
+        const names: Record<number, string> = {
+            0: "desired_car_and_location",
+            1: "contact_name",
+            2: "phone_otp",
+        };
+        return names[step] ?? `buy_step_${step}`;
+    }
+    return `step_${step}`;
+};
 
 // ─── Data Definitions ─────────────────────────────────────────────────────────
 
@@ -329,6 +352,11 @@ export default function ValuationWizardCard() {
             setServiceType("scrap") // Bypasses Situation selection and directly sets to scrap flow
             setStep(1)              // Directly opens step 1: Verify Vehicle Details
             setMode("wizard")
+            trackEvent("valuation_started", {
+                service_type: "scrap",
+                entry_point: "hero_reg_lookup",
+                page_path: window.location.pathname,
+            })
         }
         window.addEventListener('hero-vehicle-data', handleHeroData as EventListener)
         return () => window.removeEventListener('hero-vehicle-data', handleHeroData as EventListener)
@@ -346,9 +374,23 @@ export default function ValuationWizardCard() {
             setStep(1);
             setMode("wizard");
             setFromHero(true);
+            trackEvent("valuation_started", {
+                service_type: "scrap",
+                entry_point: "url_reg_param",
+                page_path: window.location.pathname,
+            });
+            trackEvent("rc_lookup_attempted", {
+                service_type: "scrap",
+                entry_point: "url_reg_param",
+            });
 
             lookupVehicle(cleanReg).then(rawData => {
                 if (rawData && !rawData.error) {
+                    trackEvent("rc_lookup_result", {
+                        status: "success",
+                        service_type: "scrap",
+                        entry_point: "url_reg_param",
+                    });
                     const data = rawData?.data?.client_id ? rawData.data : rawData;
                     const addressString = data.present_address || data.permanent_address || "";
                     const pincodeMatch = addressString.match(/\b\d{6}\b/);
@@ -366,9 +408,25 @@ export default function ValuationWizardCard() {
                         address: addressString || prev.address,
                         pincode: pincode || prev.pincode
                     }));
+                } else {
+                    trackEvent("rc_lookup_result", {
+                        status: "not_found",
+                        service_type: "scrap",
+                        entry_point: "url_reg_param",
+                    });
                 }
             }).catch(err => {
                 console.error("Auto lookup error from query param:", err);
+                trackEvent("rc_lookup_result", {
+                    status: "error",
+                    service_type: "scrap",
+                    entry_point: "url_reg_param",
+                });
+                trackEvent("valuation_error", {
+                    error_step: "rc_lookup",
+                    error_reason: "url_rc_api_failed",
+                    service_type: "scrap",
+                });
             });
         }
     }, []);
@@ -381,6 +439,11 @@ export default function ValuationWizardCard() {
             setStep(0)
             setDirection(1)
             setMode("wizard")
+            trackEvent("valuation_started", {
+                service_type: "buy",
+                entry_point: "hero_buy_cta",
+                page_path: window.location.pathname,
+            })
         }
         window.addEventListener('hero-buy-click', handleHeroBuyClick as EventListener)
         return () => window.removeEventListener('hero-buy-click', handleHeroBuyClick as EventListener)
@@ -432,6 +495,11 @@ export default function ValuationWizardCard() {
             }
         } catch (err: any) {
             console.error("Error uploading image:", err)
+            trackEvent("valuation_error", {
+                error_step: "photo_upload",
+                error_reason: "upload_failed",
+                service_type: serviceType || "scrap",
+            })
             toast({
                 title: "Upload Failed",
                 description: err.message || "Could not upload image. Please try again.",
@@ -509,6 +577,11 @@ export default function ValuationWizardCard() {
                         description: "Auto-filled state and city details successfully."
                     });
                 } else {
+                    trackEvent("valuation_error", {
+                        error_step: "pincode_lookup",
+                        error_reason: "pincode_not_found",
+                        service_type: serviceType || "unknown",
+                    });
                     setFormData(prev => ({
                         ...prev,
                         state: "",
@@ -889,12 +962,36 @@ export default function ValuationWizardCard() {
         setFormData({
             regNo: "", brand: "", model: "", year: "", weight: "", kms: "", fuel: "", name: "", address: "", phone: "", otp: "", desiredCompany: "", desiredModel: "", buyNew: "no", pincode: "", state: "", city: "", carPhoto: "", ownerName: ""
         })
+        trackEvent("valuation_started", {
+            service_type: key,
+            entry_point: "wizard_option",
+            page_path: window.location.pathname,
+        })
     }
 
+<<<<<<< HEAD
     const nextStep = () => {
         setDirection(1)
         // In Scrap flow, after Verify Vehicle Details (step 1), go directly to Unlock Valuation (step 4)
         if (serviceType === "scrap" && step === 1) {
+=======
+    const nextStep = (overrideBuyNew?: string | React.MouseEvent) => {
+        const buyNewState = (overrideBuyNew && typeof overrideBuyNew === "string") ? overrideBuyNew : formData.buyNew;
+        const buyNewChoice =
+            serviceType === "scrap" && step === 2 && (buyNewState === "yes" || buyNewState === "no")
+                ? buyNewState
+                : undefined;
+        trackEvent("valuation_step_completed", {
+            service_type: serviceType || "unknown",
+            step_number: step,
+            step_name: getWizardStepName(serviceType, step),
+            buy_new_choice: buyNewChoice,
+            page_path: window.location.pathname,
+        })
+        setDirection(1)
+        // In Scrap flow, if at 'Buy New' step (step 2) and user says 'no', skip 'Desired Brand/Model' (step 3) and go to Vehicle Location (now step 4)
+        if (serviceType === "scrap" && step === 2 && buyNewState === "no") {
+>>>>>>> 0f829661408123aac68abb3b80c8e3e68e8f7bd1
             setStep(4)
         } else {
             setStep(s => s + 1)
@@ -932,6 +1029,11 @@ export default function ValuationWizardCard() {
         // Basic Registration Number Validation (e.g. DL01AB1234 or DL-01-AB-1234)
         const cleanReg = formData.regNo.replace(/[^a-zA-Z0-9]/g, "");
         if (cleanReg.length < 6) {
+            trackEvent("valuation_error", {
+                error_step: "rc_lookup",
+                error_reason: "invalid_reg_format",
+                service_type: serviceType || "scrap",
+            });
             toast({
                 title: "Invalid Format",
                 description: "Please enter a valid registration number.",
@@ -941,6 +1043,10 @@ export default function ValuationWizardCard() {
         }
 
         setIsFetching(true)
+        trackEvent("rc_lookup_attempted", {
+            service_type: serviceType || "scrap",
+            entry_point: "wizard_input",
+        });
         const startTime = Date.now();
         try {
             const rawData = await lookupVehicle(formData.regNo);
@@ -966,6 +1072,12 @@ export default function ValuationWizardCard() {
                 pincode: pincode || prev.pincode
             }))
 
+            trackEvent("rc_lookup_result", {
+                status: "success",
+                service_type: serviceType || "scrap",
+                entry_point: "wizard_input",
+            });
+
             toast({
                 title: "Details Fetched",
                 description: "We've auto-filled the vehicle info for you."
@@ -980,6 +1092,16 @@ export default function ValuationWizardCard() {
             nextStep()
         } catch (err: any) {
             console.error("Vehicle fetch error:", err)
+            trackEvent("rc_lookup_result", {
+                status: "error",
+                service_type: serviceType || "scrap",
+                entry_point: "wizard_input",
+            });
+            trackEvent("valuation_error", {
+                error_step: "rc_lookup",
+                error_reason: "rc_api_failed",
+                service_type: serviceType || "scrap",
+            });
 
             toast({
                 title: "Fetch Failed",
@@ -1012,6 +1134,10 @@ export default function ValuationWizardCard() {
         if (formData.phone.length !== 10) return
 
         setIsSendingOtp(true)
+        trackEvent("otp_requested", {
+            service_type: serviceType || "unknown",
+            page_path: window.location.pathname,
+        })
         try {
             // Try real Firebase OTP first
             const verifier = getOrCreateRecaptcha()
@@ -1028,6 +1154,11 @@ export default function ValuationWizardCard() {
             recaptchaVerifierRef.current = null
             if (process.env.NODE_ENV === "production") {
                 console.error("Firebase SMS failed in production:", err)
+                trackEvent("valuation_error", {
+                    error_step: "phone_otp",
+                    error_reason: "otp_send_failed",
+                    service_type: serviceType || "unknown",
+                })
                 toast({
                     title: "Failed to Send OTP",
                     description: err.message || "Failed to send verification code. Please verify your phone number and try again.",
@@ -1158,6 +1289,32 @@ export default function ValuationWizardCard() {
             // Account created/logged in — now save the lead
             await submitLeadData()
 
+            const estimatedValue = serviceType === "scrap" ? (Number(maxTotalBenefit) || 0) : 0;
+            trackEvent("otp_verified", {
+                service_type: serviceType || "unknown",
+                page_path: window.location.pathname,
+            });
+            if (serviceType === "scrap" || serviceType === "buy") {
+                trackEvent("valuation_quote_viewed", {
+                    service_type: serviceType,
+                    currency: "INR",
+                    value: estimatedValue,
+                    page_path: window.location.pathname,
+                });
+            }
+            const buyNewChoice =
+                serviceType === "scrap" && (formData.buyNew === "yes" || formData.buyNew === "no")
+                    ? formData.buyNew
+                    : undefined;
+            trackEvent("generate_lead", {
+                lead_channel: "valuation_wizard",
+                service_type: serviceType || "unknown",
+                buy_new_choice: buyNewChoice,
+                currency: "INR",
+                value: estimatedValue,
+                page_path: window.location.pathname,
+            });
+
             toast({ title: "✅ Verified!", description: "Welcome to ScrapCentre. Your request has been saved." })
             triggerConfetti(4);
             if (serviceType === "scrap") {
@@ -1169,6 +1326,11 @@ export default function ValuationWizardCard() {
             }
         } catch (err: any) {
             console.error("OTP Verification Error:", err)
+            trackEvent("valuation_error", {
+                error_step: "phone_otp",
+                error_reason: "otp_verify_or_submit_failed",
+                service_type: serviceType || "unknown",
+            })
             toast({
                 title: "Verification Failed",
                 description: err.message || "Invalid OTP. Please try again.",

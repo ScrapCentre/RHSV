@@ -2,23 +2,42 @@
 
 import { usePathname } from "next/navigation"
 import Script from "next/script"
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
+import {
+    attachGlobalContactLinkTracking,
+    isAnalyticsExcludedPath,
+} from "@/lib/analytics"
 
 /**
  * Google Analytics 4 tracking component.
- * Excludes tracking on /admin/* and /partner/* routes.
- * Tracks route changes automatically.
+ * Excludes tracking on all internal/auth portals and avoids duplicate initial pageviews.
+ * Tracks client-side route changes and global WhatsApp / tel: link clicks.
  */
 export default function GoogleAnalytics() {
     const pathname = usePathname()
+    const prevPathRef = useRef<string | null>(null)
 
     // Google Analytics Measurement ID
     const GA_MEASUREMENT_ID = "G-CWNMVTX4QR"
 
     useEffect(() => {
-        if (!pathname || pathname.startsWith("/admin") || pathname.startsWith("/partner")) {
+        return attachGlobalContactLinkTracking()
+    }, [])
+
+    useEffect(() => {
+        if (isAnalyticsExcludedPath(pathname)) {
             return
         }
+
+        // Initial pageview is sent by the inline gtag('config', ...) script on mount.
+        if (prevPathRef.current === null) {
+            prevPathRef.current = pathname
+            return
+        }
+        if (prevPathRef.current === pathname) {
+            return
+        }
+        prevPathRef.current = pathname
 
         const contentLanguage = pathname.startsWith("/hi") ? "hi" : "en"
 
@@ -32,12 +51,8 @@ export default function GoogleAnalytics() {
         }
     }, [pathname])
 
-    // Check if current route should be excluded from tracking
-    const isExcludedRoute =
-        pathname?.startsWith("/admin") || pathname?.startsWith("/partner")
-
     // Return null if on an excluded route to prevent script loading
-    if (isExcludedRoute) return null
+    if (isAnalyticsExcludedPath(pathname)) return null
 
     return (
         <>

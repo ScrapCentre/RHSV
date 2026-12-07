@@ -152,7 +152,7 @@ export default function RootLayout({
         {/* Google Tag Manager */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(w,d,s,l,i){try{var p=(w.location&&w.location.pathname)||'';if(p.startsWith('/admin')||p.startsWith('/executive')||p.startsWith('/rvsf')||p.startsWith('/cc')||p.startsWith('/personal')||p.startsWith('/scrapcentre'))return;}catch(e){}w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','GTM-PM636VLF');`,
+            __html: `(function(w,d,s,l,i){try{var p=(w.location&&w.location.pathname)||'';if(p.startsWith('/admin')||p.startsWith('/executive')||p.startsWith('/rvsf')||p.startsWith('/cc')||p.startsWith('/personal')||p.startsWith('/scrapcentre')||p.startsWith('/partner')||p.startsWith('/ekyc')||p.startsWith('/login')||p.startsWith('/register')||p.startsWith('/recreate-password'))return;}catch(e){}w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','GTM-PM636VLF');`,
           }}
         />
         {/* End Google Tag Manager */}

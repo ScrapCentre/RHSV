@@ -14,6 +14,7 @@ import { useParams, usePathname, useRouter } from "next/navigation"
 import { useTransition, useState, useEffect } from "react"
 import { motion } from "framer-motion"
 import { Loader2 } from "lucide-react"
+import { trackEvent } from "@/lib/analytics"
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -58,26 +59,12 @@ export default function LanguageToggle() {
     const pagePath = pathname.replace(stripPattern, "") || "/"
     const targetPath = next === "en" ? pagePath : `/${next}${pagePath}`
 
-    // Fire GA4 & GTM custom event for language switch
-    if (typeof window !== "undefined") {
-      // @ts-expect-error - gtag is added globally
-      if (typeof window.gtag === "function") {
-        // @ts-expect-error - gtag is added globally
-        window.gtag("event", "language_switch", {
-          from_language: displayLocale,
-          to_language: next,
-          target_path: targetPath,
-        })
-      }
-      if (Array.isArray((window as any).dataLayer)) {
-        ;(window as any).dataLayer.push({
-          event: "language_switch",
-          from_language: displayLocale,
-          to_language: next,
-          target_path: targetPath,
-        })
-      }
-    }
+    // Fire GA4 custom event for language switch (without double-counting)
+    trackEvent("language_switch", {
+      from_language: displayLocale,
+      to_language: next,
+      target_path: targetPath,
+    })
 
     // 2. Wait 220ms so user watches the smooth toggle animation complete, then trigger route refresh
     setTimeout(() => {

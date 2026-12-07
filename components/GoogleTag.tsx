@@ -2,30 +2,35 @@
 
 import { usePathname } from "next/navigation"
 import Script from "next/script"
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
+import { isAnalyticsExcludedPath } from "@/lib/analytics"
 
 /**
  * Google Tag (gtag.js) tracking component.
- * Excludes tracking on admin, executive, rvsf, cc, and b2b portals.
+ * Excludes tracking on all internal/auth portals and avoids duplicate initial pageviews.
  * Tracks route changes automatically.
  */
 export default function GoogleTag() {
     const pathname = usePathname()
+    const prevPathRef = useRef<string | null>(null)
 
     // Google Tag Measurement ID
     const GA_MEASUREMENT_ID = "G-5ZE8NH9VJZ"
 
     useEffect(() => {
-        if (
-            !pathname ||
-            pathname.startsWith("/admin") ||
-            pathname.startsWith("/executive") ||
-            pathname.startsWith("/rvsf") ||
-            pathname.startsWith("/cc") ||
-            pathname.startsWith("/personal")
-        ) {
+        if (isAnalyticsExcludedPath(pathname)) {
             return
         }
+
+        // Initial pageview is sent by the inline gtag('config', ...) script on mount.
+        if (prevPathRef.current === null) {
+            prevPathRef.current = pathname
+            return
+        }
+        if (prevPathRef.current === pathname) {
+            return
+        }
+        prevPathRef.current = pathname
 
         const contentLanguage = pathname.startsWith("/hi") ? "hi" : "en"
 
@@ -39,17 +44,8 @@ export default function GoogleTag() {
         }
     }, [pathname])
 
-    // Check if current route should be excluded from tracking
-    const isExcludedRoute =
-        !pathname ||
-        pathname.startsWith("/admin") ||
-        pathname.startsWith("/executive") ||
-        pathname.startsWith("/rvsf") ||
-        pathname.startsWith("/cc") ||
-        pathname.startsWith("/personal")
-
     // Return null if on an excluded route to prevent script loading
-    if (isExcludedRoute) return null
+    if (isAnalyticsExcludedPath(pathname)) return null
 
     return (
         <>
