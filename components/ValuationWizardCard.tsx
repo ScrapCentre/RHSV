@@ -1,7 +1,6 @@
 "use client"
 
 import React, { useState, useEffect, useRef } from "react"
-import { createPortal } from "react-dom"
 import { motion, AnimatePresence, useInView } from "framer-motion"
 import {
     Car, Recycle, ShoppingCart, ArrowRight, ArrowLeft, ChevronRight,
@@ -735,52 +734,25 @@ export default function ValuationWizardCard() {
     // Mobile-only OTP Auto-fill top 5-second prompt & WebOTP listener
     const [isMobileDevice, setIsMobileDevice] = useState(false)
     const [showTopOtpBanner, setShowTopOtpBanner] = useState(false)
+    const [autoFillConsent, setAutoFillConsent] = useState<"idle" | "listening" | "ready" | "filled">("idle")
     const otpAbortControllerRef = useRef<AbortController | null>(null)
     const otpInputRef = useRef<HTMLInputElement | null>(null)
-    const capturedOtpRef = useRef<string | null>(null)
 
     useEffect(() => {
         if (typeof window !== "undefined") {
             const mobileRegex = /Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i
-            const isSmallTouch = window.matchMedia?.("(pointer: coarse)")?.matches && window.innerWidth <= 1024
-            setIsMobileDevice(mobileRegex.test(navigator.userAgent) || Boolean(isSmallTouch))
+            setIsMobileDevice(mobileRegex.test(navigator.userAgent))
         }
         return () => {
             otpAbortControllerRef.current?.abort()
         }
     }, [])
 
-    const startWebOtpListener = () => {
-        if (typeof window === "undefined" || !("OTPCredential" in window) || !navigator.credentials) return
-        otpAbortControllerRef.current?.abort()
-        const ac = new AbortController()
-        otpAbortControllerRef.current = ac
-
-        ;(navigator.credentials as any)
-            .get({
-                otp: { transport: ["sms"] },
-                signal: ac.signal,
-            })
-            .then((content: any) => {
-                if (content?.code) {
-                    const digits = String(content.code).replace(/\D/g, "").slice(0, 6)
-                    if (digits) {
-                        capturedOtpRef.current = digits
-                        setFormData((prev) => ({ ...prev, otp: digits }))
-                        setShowTopOtpBanner(false)
-                    }
-                }
-            })
-            .catch(() => {
-                // Ignore abort / timeout / unsupported SMS format
-            })
-    }
-
     useEffect(() => {
         if (!otpSent) {
             otpAbortControllerRef.current?.abort()
             otpAbortControllerRef.current = null
-            capturedOtpRef.current = null
+            setAutoFillConsent("idle")
             setShowTopOtpBanner(false)
             return
         }
@@ -794,22 +766,37 @@ export default function ValuationWizardCard() {
         }
     }, [otpSent, isMobileDevice])
 
-    const handleEnableOtpAutoFill = () => {
+    const handleEnableOtpAutoFill = async () => {
         setShowTopOtpBanner(false)
+        // Focus input so mobile keyboard one-time-code suggestion activates
+        setTimeout(() => otpInputRef.current?.focus(), 50)
 
-        if (capturedOtpRef.current) {
-            const code = capturedOtpRef.current
-            setFormData((prev) => ({ ...prev, otp: code }))
-        } else if (!otpAbortControllerRef.current || otpAbortControllerRef.current.signal.aborted) {
-            startWebOtpListener()
-        }
+        if (typeof window !== "undefined" && "OTPCredential" in window && navigator.credentials) {
+            setAutoFillConsent("listening")
+            otpAbortControllerRef.current?.abort()
+            const ac = new AbortController()
+            otpAbortControllerRef.current = ac
 
-        // Re-focus OTP input so mobile OS keyboard (Gboard / iOS) immediately surfaces the SMS OTP suggestion
-        if (otpInputRef.current) {
-            otpInputRef.current.blur()
-            setTimeout(() => {
-                otpInputRef.current?.focus()
-            }, 60)
+            try {
+                const content: any = await (navigator.credentials as any).get({
+                    otp: { transport: ["sms"] },
+                    signal: ac.signal,
+                })
+                if (content?.code) {
+                    const digits = String(content.code).replace(/\D/g, "").slice(0, 6)
+                    setFormData((prev) => ({ ...prev, otp: digits }))
+                    setAutoFillConsent("filled")
+                } else {
+                    setAutoFillConsent("ready")
+                }
+            } catch {
+                if (!ac.signal.aborted) {
+                    setAutoFillConsent("ready")
+                }
+            }
+        } else {
+            // iOS Safari & browsers without WebOTP API use native keyboard one-time-code autofill
+            setAutoFillConsent("ready")
         }
     }
 
@@ -1134,10 +1121,6 @@ export default function ValuationWizardCard() {
         if (formData.phone.length !== 10) return
 
         setIsSendingOtp(true)
-        if (isMobileDevice) {
-            // Start WebOTP listener BEFORE SMS arrives so fast messages are never missed
-            startWebOtpListener()
-        }
         trackEvent("otp_requested", {
             service_type: serviceType || "unknown",
             page_path: window.location.pathname,
@@ -2279,50 +2262,47 @@ export default function ValuationWizardCard() {
             <div id="wizard-recaptcha-container"></div>
 
             {/* Mobile-only Top Browser-Style 5-Second OTP Auto-Fill Prompt (Only Yes button) */}
-            {typeof document !== "undefined" && createPortal(
-                <AnimatePresence>
-                    {isMobileDevice && otpSent && showTopOtpBanner && (
-                        <motion.div
-                            initial={{ opacity: 0, y: -40 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -40 }}
-                            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                            className="fixed top-3 left-1/2 -translate-x-1/2 z-[9999] w-[92%] max-w-sm bg-slate-950/95 backdrop-blur-md text-white rounded-2xl shadow-2xl border border-slate-700/80 overflow-hidden"
-                        >
-                            <div className="px-4 py-3 flex items-center justify-between gap-3">
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                    <div className="w-8 h-8 rounded-xl bg-[#E31E24]/20 border border-[#E31E24]/40 text-[#E31E24] flex items-center justify-center shrink-0">
-                                        <Smartphone className="w-4 h-4" />
-                                    </div>
-                                    <div className="text-left min-w-0">
-                                        <p className="text-xs font-extrabold text-white leading-tight">
-                                            Auto-fill OTP from SMS?
-                                        </p>
-                                        <p className="text-[10px] text-slate-300 font-medium leading-tight mt-0.5">
-                                            Tap Yes to auto-fill your verification code
-                                        </p>
-                                    </div>
+            <AnimatePresence>
+                {isMobileDevice && otpSent && showTopOtpBanner && (
+                    <motion.div
+                        initial={{ opacity: 0, y: -40 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -40 }}
+                        transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                        className="fixed top-3 left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-sm bg-slate-950/95 backdrop-blur-md text-white rounded-2xl shadow-2xl border border-slate-700/80 overflow-hidden"
+                    >
+                        <div className="px-4 py-3 flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="w-8 h-8 rounded-xl bg-[#E31E24]/20 border border-[#E31E24]/40 text-[#E31E24] flex items-center justify-center shrink-0">
+                                    <Smartphone className="w-4 h-4" />
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={handleEnableOtpAutoFill}
-                                    className="px-4 py-1.5 rounded-xl bg-[#E31E24] hover:bg-red-600 text-white text-xs font-black uppercase tracking-wider shadow-md shadow-red-600/30 active:scale-95 transition-all shrink-0 cursor-pointer"
-                                >
-                                    Yes
-                                </button>
+                                <div className="text-left min-w-0">
+                                    <p className="text-xs font-extrabold text-white leading-tight">
+                                        Auto-fill OTP from SMS?
+                                    </p>
+                                    <p className="text-[10px] text-slate-300 font-medium leading-tight mt-0.5">
+                                        Tap Yes to auto-fill your verification code
+                                    </p>
+                                </div>
                             </div>
-                            {/* 5-second countdown progress bar */}
-                            <motion.div
-                                initial={{ width: "100%" }}
-                                animate={{ width: "0%" }}
-                                transition={{ duration: 5, ease: "linear" }}
-                                className="h-0.5 bg-[#E31E24]"
-                            />
-                        </motion.div>
-                    )}
-                </AnimatePresence>,
-                document.body
-            )}
+                            <button
+                                type="button"
+                                onClick={handleEnableOtpAutoFill}
+                                className="px-4 py-1.5 rounded-xl bg-[#E31E24] hover:bg-red-600 text-white text-xs font-black uppercase tracking-wider shadow-md shadow-red-600/30 active:scale-95 transition-all shrink-0 cursor-pointer"
+                            >
+                                Yes
+                            </button>
+                        </div>
+                        {/* 5-second countdown progress bar */}
+                        <motion.div
+                            initial={{ width: "100%" }}
+                            animate={{ width: "0%" }}
+                            transition={{ duration: 5, ease: "linear" }}
+                            className="h-0.5 bg-[#E31E24]"
+                        />
+                    </motion.div>
+                )}
+            </AnimatePresence>
 
             <div ref={situationCardsRef} className={`w-full max-w-2xl mx-auto px-0 sm:px-4 transition-all duration-300`}>
                 <div className="bg-white border-x-0 sm:border-x border-y border-slate-200 sm:rounded-[1rem] overflow-hidden shadow-none sm:shadow-2xl">
@@ -2723,11 +2703,9 @@ export default function ValuationWizardCard() {
                                                         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-3">
                                                             <input
                                                                 ref={otpInputRef}
-                                                                type="text"
+                                                                type="tel"
                                                                 inputMode="numeric"
-                                                                pattern="[0-9]*"
-                                                                name="one-time-code"
-                                                                autoComplete="one-time-code"
+                                                                autoComplete={isMobileDevice && (autoFillConsent === "listening" || autoFillConsent === "ready" || autoFillConsent === "filled") ? "one-time-code" : "off"}
                                                                 placeholder={isSandboxMode ? "Use: 000000" : "••••••"}
                                                                 value={formData.otp}
                                                                 onChange={(e) => setFormData({ ...formData, otp: e.target.value.replace(/\D/g, '').slice(0, 6) })}
@@ -3309,11 +3287,9 @@ export default function ValuationWizardCard() {
                                                                                 <motion.div initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} className="space-y-1.5">
                                                                                     <input
                                                                                         ref={otpInputRef}
-                                                                                        type="text"
+                                                                                        type="tel"
                                                                                         inputMode="numeric"
-                                                                                        pattern="[0-9]*"
-                                                                                        name="one-time-code"
-                                                                                        autoComplete="one-time-code"
+                                                                                        autoComplete={isMobileDevice && (autoFillConsent === "listening" || autoFillConsent === "ready" || autoFillConsent === "filled") ? "one-time-code" : "off"}
                                                                                         placeholder={isSandboxMode ? "Use: 000000" : "••••••"}
                                                                                         value={formData.otp}
                                                                                         onChange={(e) => setFormData({ ...formData, otp: e.target.value.replace(/\D/g, '').slice(0, 6) })}
