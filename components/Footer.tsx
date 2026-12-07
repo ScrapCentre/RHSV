@@ -51,6 +51,7 @@ export default function Footer() {
         { label: isHindi ? "आगरा वाहन स्क्रैपिंग" : "Vehicle Scrapping Agra", href: "/vehicle-scrapping-services-agra" },
         { label: isHindi ? "कन्नौज वाहन स्क्रैपिंग" : "Vehicle Scrapping Kannauj", href: "/vehicle-scrapping-services-kannauj" },
         { label: isHindi ? "इटावा वाहन स्क्रैपिंग" : "Vehicle Scrapping Etawah", href: "/vehicle-scrapping-services-etawah" },
+        { label: isHindi ? "औरैया वाहन स्क्रैपिंग" : "Vehicle Scrapping Auraiya", href: "/vehicle-scrapping-services-auraiya" },
         { label: isHindi ? "अखिल भारतीय सेवाएं" : "All India Services", href: "/vehicle-scrapping-services" },
       ],
     },
@@ -141,7 +142,7 @@ export default function Footer() {
     },
     {
       name: isHindi ? "औरैया वाहन स्क्रैपिंग" : "Vehicle Scrapping Auraiya",
-      href: "/vehicle-scrapping-services",
+      href: "/vehicle-scrapping-services-auraiya",
     },
     {
       name: isHindi ? "मैनपुरी वाहन स्क्रैपिंग" : "Vehicle Scrapping Mainpuri",

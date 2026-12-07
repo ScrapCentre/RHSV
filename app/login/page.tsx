@@ -583,24 +583,6 @@ function LoginContent() {
                                             )}
                                         </button>
                                     </form>
-
-                                    <div className="relative py-2">
-                                        <div className="absolute inset-0 flex items-center">
-                                            <div className="w-full border-t border-gray-200"></div>
-                                        </div>
-                                        <div className="relative flex justify-center text-xs">
-                                            <span className="px-4 bg-white text-gray-500 font-bold uppercase tracking-widest">New Partner?</span>
-                                        </div>
-                                    </div>
-
-                                    <Link href="/partner-register" className="block">
-                                        <button
-                                            type="button"
-                                            className="w-full bg-white border-2 border-[#E31E24] text-[#E31E24] font-black py-2.5 rounded-xl hover:bg-red-50 transition-all duration-300 flex items-center justify-center gap-2 text-xs uppercase tracking-widest"
-                                        >
-                                            Become a Partner
-                                        </button>
-                                    </Link>
                                 </motion.div>
                             )}
                         </AnimatePresence>

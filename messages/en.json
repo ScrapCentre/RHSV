@@ -277,8 +277,8 @@
         "scrapValue": "SCRAP VALUE",
         "cdCertificate": "CD CERTIFICATE",
         "marketRate": "⚡ MARKET RATE: HIGH DEMAND",
-        "disclaimerNoBuy": "*Calculated using industrial scrap indices for {weight} and all partner benefits.",
-        "disclaimerBuy": "*Calculated using industrial scrap indices for {weight}, maximum CD Certificate redemption value, and all partner benefits.",
+        "disclaimerNoBuy": "*Scrap valuation calculated as per MoRTH RVSF guidelines ({weight} kg) including applicable partner benefits.",
+        "disclaimerBuy": "*Scrap valuation calculated as per MoRTH RVSF guidelines ({weight} kg), CD Certificate value, and partner benefits.",
         "preciseValuationBtn": "GET MORE PRECISE VALUATION",
         "cdBenefit": {
           "title": "CD CERTIFICATE",

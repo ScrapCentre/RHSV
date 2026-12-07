@@ -9,6 +9,18 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 
+const maskOwnerName = (fullName: string): string => {
+    if (!fullName || !fullName.trim()) return ""
+    return fullName
+        .trim()
+        .split(/\s+/)
+        .map((part) => {
+            if (part.length <= 1) return part
+            return part[0] + "x".repeat(part.length - 1)
+        })
+        .join(" ")
+}
+
 interface VehicleFormData {
     registrationNumber?: string
     brand?: string
@@ -468,7 +480,11 @@ export default function EKYCForm({
                                             <div className="grid grid-cols-2 gap-2.5">
                                                 <div className="space-y-1">
                                                     <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Full Name</label>
-                                                    <input type="text" value={data.firstName} onChange={(e) => setData({ ...data, firstName: e.target.value })} placeholder="As per Aadhaar" className="w-full px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-[#E31E24] focus:ring-4 focus:ring-red-500/10 transition-all placeholder:text-slate-400" />
+                                                    {formData.name ? (
+                                                        <input type="text" value={maskOwnerName(data.firstName)} readOnly placeholder="As per Aadhaar" className="w-full px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs font-bold text-slate-900 focus:outline-none cursor-default placeholder:text-slate-400" />
+                                                    ) : (
+                                                        <input type="text" value={data.firstName} onChange={(e) => setData({ ...data, firstName: e.target.value })} placeholder="As per Aadhaar" className="w-full px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-[#E31E24] focus:ring-4 focus:ring-red-500/10 transition-all placeholder:text-slate-400" />
+                                                    )}
                                                 </div>
                                                 <div className="space-y-1">
                                                     <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Date of Birth</label>
@@ -570,7 +586,7 @@ export default function EKYCForm({
                                         </div>
                                         <div className="bg-slate-50 border border-slate-100 rounded-xl p-3.5 space-y-2 max-w-sm mx-auto text-left">
                                             {[
-                                                { label: "Name", value: data.firstName },
+                                                { label: "Name", value: maskOwnerName(data.firstName) },
                                                 { label: "Date of Birth", value: data.dob },
                                                 { label: "Aadhaar", value: data.aadharNumber },
                                                 { label: "WhatsApp", value: `+91 ${data.whatsapp}` },

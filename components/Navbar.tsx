@@ -328,28 +328,15 @@ export default function Navbar() {
                       )}
 
                       {(session.user as any).role !== "admin" && (
-                        <>
-                          {(session.user as any).role !== "partner" && (
-                            <Link href="/partner-register">
-                              <Button
-                                variant="ghost"
-                                className="w-full justify-start text-gray-700 hover:text-[#E31E24] hover:bg-red-50 mb-2 min-h-[3rem] py-2 text-base font-medium"
-                                onClick={() => setIsOpen(false)}
-                              >
-                                <User className="w-5 h-5 mr-3" /> {nav.partnerLogin}
-                              </Button>
-                            </Link>
-                          )}
-                          <Link href={localizedHref("/profile")}>
-                            <Button
-                              variant="ghost"
-                              className="w-full justify-start text-gray-700 hover:text-[#E31E24] hover:bg-red-50 mb-2 min-h-[3rem] py-2 text-base font-medium"
-                              onClick={() => setIsOpen(false)}
-                            >
-                              <User className="w-5 h-5 mr-3" /> {(session.user as any).role === "partner" ? nav.partnerDashboard : nav.profile}
-                            </Button>
-                          </Link>
-                        </>
+                        <Link href={localizedHref("/profile")}>
+                          <Button
+                            variant="ghost"
+                            className="w-full justify-start text-gray-700 hover:text-[#E31E24] hover:bg-red-50 mb-2 min-h-[3rem] py-2 text-base font-medium"
+                            onClick={() => setIsOpen(false)}
+                          >
+                            <User className="w-5 h-5 mr-3" /> {(session.user as any).role === "partner" ? nav.partnerDashboard : nav.profile}
+                          </Button>
+                        </Link>
                       )}
 
                       <Button
@@ -367,7 +354,6 @@ export default function Navbar() {
                         <span className="text-xs font-black text-slate-400 uppercase tracking-widest">{nav.language}</span>
                         <LanguageToggle />
                       </div>
-                      <div className="grid grid-cols-2 gap-3">
                       <Link href="/login" className="block">
                         <button
                           className="c-button--gooey w-full flex items-center justify-center bg-[#E31E24] text-white rounded-xl min-h-[2.75rem] py-2 text-sm font-bold uppercase tracking-wider shadow-lg shadow-red-500/20 transition-all relative overflow-hidden"
@@ -383,16 +369,6 @@ export default function Navbar() {
                           </div>
                         </button>
                       </Link>
-                      <Link href="/partner-register" className="block">
-                        <Button
-                          variant="outline"
-                          className="w-full justify-center text-gray-700 hover:text-[#E31E24] hover:bg-red-50 border-gray-200 min-h-[3rem] py-2 text-sm font-medium px-2"
-                          onClick={() => setIsOpen(false)}
-                        >
-                          <User className="w-4 h-4 mr-1 sm:mr-2" /> {nav.partnerLogin}
-                        </Button>
-                      </Link>
-                      </div>
                     </div>
                   )}
                 </div>

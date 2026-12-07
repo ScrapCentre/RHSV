@@ -1,9 +1,9 @@
 "use client"
 
 import React, { useState, useEffect, useRef } from "react"
-import { motion, AnimatePresence } from "framer-motion"
+import { motion, AnimatePresence, useInView } from "framer-motion"
 import {
-    Car, Recycle, ShoppingCart, ArrowRight, ArrowLeft,
+    Car, Recycle, ShoppingCart, ArrowRight, ArrowLeft, ChevronRight,
     Zap, Shield, Sparkles, CheckCircle, Search,
     MapPin, Calendar, User, Phone, ClipboardList,
     Smartphone, Lock, Fuel, Gauge, Home, Loader2,
@@ -26,6 +26,18 @@ import {
 import { indiaData, states as STATES } from "@/lib/india-data"
 
 // ─── Data Definitions ─────────────────────────────────────────────────────────
+
+const maskOwnerName = (fullName: string): string => {
+    if (!fullName || !fullName.trim()) return ""
+    return fullName
+        .trim()
+        .split(/\s+/)
+        .map((part) => {
+            if (part.length <= 1) return part
+            return part[0] + "x".repeat(part.length - 1)
+        })
+        .join(" ")
+}
 
 const BRANDS = ["Maruti Suzuki", "Hyundai", "Tata", "Mahindra", "Toyota", "Honda", "Kia", "Skoda", "Volkswagen", "MG", "Nissan", "Renault", "Other"]
 
@@ -255,7 +267,7 @@ export default function ValuationWizardCard() {
         otp: "",
         desiredCompany: "",
         desiredModel: "",
-        buyNew: "",
+        buyNew: "no",
         pincode: "",
         state: "",
         city: "",
@@ -590,6 +602,44 @@ export default function ValuationWizardCard() {
 
     const grandTotalBenefit = averageScrapValue + potentialCDDiscount + dealerOemDiscount + greenFinanceSavings + greenInsuranceSavings;
 
+    // 2-second count-up animation from 1 to grandTotalBenefit when valuation opens
+    const [animatedBenefit, setAnimatedBenefit] = useState<number>(1)
+    const scrapBenefitRef = useRef<HTMLDivElement | null>(null)
+    const situationCardsRef = useRef<HTMLDivElement | null>(null)
+    const isSituationInView = useInView(situationCardsRef, { once: false, amount: 0.15 })
+
+    useEffect(() => {
+        if (mode !== "scrap-valuation") return
+
+        // On mobile only, scroll Total Potential Benefit card straight to the top of the screen
+        if (typeof window !== "undefined" && window.innerWidth < 640) {
+            setTimeout(() => {
+                scrapBenefitRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+            }, 80)
+        }
+
+        const target = Math.max(1, grandTotalBenefit)
+        const duration = 2000 // 2 seconds
+        let startTime: number | null = null
+        let rafId: number
+
+        const tick = (now: number) => {
+            if (startTime === null) startTime = now
+            const elapsed = now - startTime
+            const progress = Math.min(elapsed / duration, 1)
+            const eased = 1 - Math.pow(1 - progress, 3)
+            const currentVal = Math.max(1, Math.round(1 + (target - 1) * eased))
+            setAnimatedBenefit(currentVal)
+            if (progress < 1) {
+                rafId = requestAnimationFrame(tick)
+            }
+        }
+
+        setAnimatedBenefit(1)
+        rafId = requestAnimationFrame(tick)
+        return () => cancelAnimationFrame(rafId)
+    }, [mode, grandTotalBenefit])
+
     // Calculations specifically for Buy New Vehicle Flow
     const calculatedNewCarPrice = newCarPrice || 850000;
     const calculatedRegFee = registrationFee || Math.round(calculatedNewCarPrice * 0.10);
@@ -607,6 +657,75 @@ export default function ValuationWizardCard() {
     const recaptchaVerifierRef = useRef<RecaptchaVerifier | null>(null)
     const [otpSent, setOtpSent] = useState(false)
     const [isSandboxMode, setIsSandboxMode] = useState(false)
+
+    // Mobile-only OTP Auto-fill top 5-second prompt & WebOTP listener
+    const [isMobileDevice, setIsMobileDevice] = useState(false)
+    const [showTopOtpBanner, setShowTopOtpBanner] = useState(false)
+    const [autoFillConsent, setAutoFillConsent] = useState<"idle" | "listening" | "ready" | "filled">("idle")
+    const otpAbortControllerRef = useRef<AbortController | null>(null)
+    const otpInputRef = useRef<HTMLInputElement | null>(null)
+
+    useEffect(() => {
+        if (typeof window !== "undefined") {
+            const mobileRegex = /Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i
+            setIsMobileDevice(mobileRegex.test(navigator.userAgent))
+        }
+        return () => {
+            otpAbortControllerRef.current?.abort()
+        }
+    }, [])
+
+    useEffect(() => {
+        if (!otpSent) {
+            otpAbortControllerRef.current?.abort()
+            otpAbortControllerRef.current = null
+            setAutoFillConsent("idle")
+            setShowTopOtpBanner(false)
+            return
+        }
+
+        if (isMobileDevice) {
+            setShowTopOtpBanner(true)
+            const hideTimer = setTimeout(() => {
+                setShowTopOtpBanner(false)
+            }, 5000)
+            return () => clearTimeout(hideTimer)
+        }
+    }, [otpSent, isMobileDevice])
+
+    const handleEnableOtpAutoFill = async () => {
+        setShowTopOtpBanner(false)
+        // Focus input so mobile keyboard one-time-code suggestion activates
+        setTimeout(() => otpInputRef.current?.focus(), 50)
+
+        if (typeof window !== "undefined" && "OTPCredential" in window && navigator.credentials) {
+            setAutoFillConsent("listening")
+            otpAbortControllerRef.current?.abort()
+            const ac = new AbortController()
+            otpAbortControllerRef.current = ac
+
+            try {
+                const content: any = await (navigator.credentials as any).get({
+                    otp: { transport: ["sms"] },
+                    signal: ac.signal,
+                })
+                if (content?.code) {
+                    const digits = String(content.code).replace(/\D/g, "").slice(0, 6)
+                    setFormData((prev) => ({ ...prev, otp: digits }))
+                    setAutoFillConsent("filled")
+                } else {
+                    setAutoFillConsent("ready")
+                }
+            } catch {
+                if (!ac.signal.aborted) {
+                    setAutoFillConsent("ready")
+                }
+            }
+        } else {
+            // iOS Safari & browsers without WebOTP API use native keyboard one-time-code autofill
+            setAutoFillConsent("ready")
+        }
+    }
 
     const getOrCreateRecaptcha = (): RecaptchaVerifier => {
         if (recaptchaVerifierRef.current) return recaptchaVerifierRef.current
@@ -768,15 +887,14 @@ export default function ValuationWizardCard() {
         setCustomBrand("")
         setCustomModel("")
         setFormData({
-            regNo: "", brand: "", model: "", year: "", weight: "", kms: "", fuel: "", name: "", address: "", phone: "", otp: "", desiredCompany: "", desiredModel: "", buyNew: "", pincode: "", state: "", city: "", carPhoto: "", ownerName: ""
+            regNo: "", brand: "", model: "", year: "", weight: "", kms: "", fuel: "", name: "", address: "", phone: "", otp: "", desiredCompany: "", desiredModel: "", buyNew: "no", pincode: "", state: "", city: "", carPhoto: "", ownerName: ""
         })
     }
 
-    const nextStep = (overrideBuyNew?: string | React.MouseEvent) => {
+    const nextStep = () => {
         setDirection(1)
-        const buyNewState = (overrideBuyNew && typeof overrideBuyNew === "string") ? overrideBuyNew : formData.buyNew;
-        // In Scrap flow, if at 'Buy New' step (step 2) and user says 'no', skip 'Desired Brand/Model' (step 3) and go to Vehicle Location (now step 4)
-        if (serviceType === "scrap" && step === 2 && buyNewState === "no") {
+        // In Scrap flow, after Verify Vehicle Details (step 1), go directly to Unlock Valuation (step 4)
+        if (serviceType === "scrap" && step === 1) {
             setStep(4)
         } else {
             setStep(s => s + 1)
@@ -793,8 +911,8 @@ export default function ValuationWizardCard() {
         } else if (serviceType && step === 0) {
             setServiceType("")
             setOtpSent(false)
-        } else if (serviceType === "scrap" && step === 4 && formData.buyNew === "no") {
-            setStep(2) // Back to Buy New step
+        } else if (serviceType === "scrap" && step === 4) {
+            setStep(1) // Back to Verify Vehicle Details
         } else if (step > 0) {
             setStep(s => s - 1)
         }
@@ -804,7 +922,7 @@ export default function ValuationWizardCard() {
         if (!serviceType) return 1
         let display = step + 2 // +1 for 0-indexing, +1 for initial selection step
         if (fromHero) display -= 1 // vehicle number step is skipped
-        if (serviceType === "scrap" && formData.buyNew === "no" && step >= 4) display -= 1
+        if (serviceType === "scrap" && step >= 4) display -= 2 // buyNew & desired brand/model steps removed
         return display
     }
 
@@ -1069,9 +1187,14 @@ export default function ValuationWizardCard() {
     }
 
     const heroOffset = fromHero ? 1 : 0 // subtract 1 step when vehicle number is skipped
-    const totalSteps = (!serviceType ? 1 : (serviceType === "buy" ? 4 : (serviceType === "scrap" ? (formData.buyNew === "yes" ? 6 - heroOffset : 5 - heroOffset) : 4)))
+    const totalSteps = (!serviceType ? 1 : (serviceType === "buy" ? 4 : (serviceType === "scrap" ? 4 - heroOffset : 4)))
 
     if (mode === "scrap-valuation") {
+        const handleEkycNavigate = () => {
+            localStorage.setItem("kycFormData", JSON.stringify(formData));
+            localStorage.setItem("kycSource", "scrap");
+        };
+
         return (
             <>
                 <div id="wizard-recaptcha-container"></div>
@@ -1079,249 +1202,463 @@ export default function ValuationWizardCard() {
                     <motion.div
                         initial={{ scale: 0.98, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
-                        className="bg-white border-x-0 sm:border-x border-y border-slate-100 sm:rounded-[1.25rem] lg:rounded-[1.5rem] p-3 sm:p-5 lg:p-6 shadow-none sm:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.05)] relative overflow-hidden"
+                        className="bg-white border border-slate-200/90 sm:rounded-[1.5rem] p-3.5 sm:p-5 lg:p-7 shadow-[0_20px_60px_-15px_rgba(15,23,42,0.12)] relative overflow-hidden"
                     >
-                        {/* Accent top line */}
-                        <div className="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-emerald-500 via-[#E31E24] to-amber-500" />
+                        {/* Sleek Dark Metallic Top Bezel Accent */}
+                        <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900" />
+                        <div className="hidden sm:block absolute top-0 left-1/2 -translate-x-1/2 w-56 h-3.5 bg-gradient-to-b from-slate-800 to-slate-900 rounded-b-xl border-x border-b border-slate-700/60 shadow-sm" />
 
-                        <div className="relative z-10">
+                        {/* Subtle Tech Grid Background Pattern */}
+                        <div
+                            className="absolute inset-0 pointer-events-none opacity-[0.035]"
+                            style={{
+                                backgroundImage:
+                                    "radial-gradient(#0f172a 1px, transparent 1px), linear-gradient(to right, #0f172a 1px, transparent 1px), linear-gradient(to bottom, #0f172a 1px, transparent 1px)",
+                                backgroundSize: "24px 24px, 48px 48px, 48px 48px",
+                            }}
+                        />
+
+                        <div className="relative z-10 pt-2">
                             {/* Header Row */}
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 sm:mb-5 pb-4 border-b border-slate-100">
-                                <div className="flex items-start sm:items-center gap-3">
-                                    <div className="w-10 h-10 sm:w-12 sm:h-12 bg-green-50 rounded-2xl flex items-center justify-center shrink-0 shadow-inner">
-                                        <Recycle className="w-5 h-5 text-green-600" />
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 pb-4 border-b border-slate-100">
+                                <div className="flex items-center gap-3.5">
+                                    <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-emerald-50 via-teal-50 to-sky-50 border border-emerald-200/80 flex items-center justify-center shrink-0 shadow-inner">
+                                        <Recycle className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-600" />
                                     </div>
-                                    <div>
-                                        <p className="text-[9px] sm:text-[10px] font-black text-green-600 uppercase tracking-[0.2em] mb-0.5 flex items-center gap-1.5">
+                                    <div className="text-left">
+                                        <p className="text-[9px] sm:text-[10px] font-black text-emerald-600 uppercase tracking-[0.2em] mb-0.5">
                                             {t("evaluationFinalized.tag")}
                                         </p>
-                                        <h2 className="text-lg sm:text-xl md:text-2xl font-black text-slate-900 tracking-tight leading-tight">{t("evaluationFinalized.title")}</h2>
+                                        <h2 className="text-lg sm:text-xl md:text-2xl font-black text-slate-900 tracking-tight leading-tight">
+                                            {t("evaluationFinalized.title")}
+                                        </h2>
                                     </div>
                                 </div>
-                                <div className="px-3 sm:px-4 py-1 sm:py-1.5 bg-slate-950 rounded-full shadow-md border border-slate-800 flex items-center self-start sm:self-auto">
-                                    <p className="text-[8px] sm:text-[9px] font-black text-white uppercase tracking-widest">{t("evaluationFinalized.quoteId", { id: quoteId || "SC-XXXXXX" })}</p>
+
+                                {/* Dark Metallic Quote ID Pill */}
+                                <div className="inline-flex items-center gap-2.5 px-4 py-2 bg-gradient-to-b from-slate-800 to-slate-950 rounded-full shadow-md border border-slate-700/80 self-start sm:self-auto">
+                                    <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)] animate-pulse" />
+                                    <p className="text-[9px] sm:text-[10px] font-black text-white uppercase tracking-widest">
+                                        {t("evaluationFinalized.quoteId", { id: quoteId || "SC-XXXXXX" })}
+                                    </p>
                                 </div>
                             </div>
 
                             {/* Main Grid — single col on mobile, 12-col on lg */}
-                            <div className="flex flex-col lg:grid lg:grid-cols-12 gap-4 sm:gap-6 lg:gap-8">
-                                {/* Left Column: Potential Benefit & Cards (7 cols) */}
-                                <div className="lg:col-span-7 space-y-3 sm:space-y-4">
-                                    {/* Total Potential Benefit Box */}
-                                    <div className="bg-gradient-to-br from-[#122333] to-[#0c1622] rounded-[1rem] p-3 sm:p-4 text-white relative overflow-hidden shadow-lg border border-slate-800">
-                                        <p className="text-[8px] sm:text-[9px] font-black text-emerald-400 uppercase tracking-[0.15em] mb-1 flex items-center gap-1.5">
-                                            <Zap className="w-3 h-3 fill-emerald-400 text-emerald-400" /> {t("evaluationFinalized.totalBenefit")}
-                                        </p>
-                                        <div className="relative z-10">
-                                            <h3 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-white leading-none tracking-tight mb-2.5">
-                                                {t("evaluationFinalized.upTo", { amount: formatCurrency(grandTotalBenefit) })}
-                                            </h3>
+                            <div className="flex flex-col lg:grid lg:grid-cols-12 gap-5 lg:gap-6 items-stretch">
+                                {/* Left Column: Gauge Card + Get More Precise Valuation Card (7 cols) */}
+                                <div className="lg:col-span-7 flex flex-col justify-between gap-4 sm:gap-5">
+                                    {/* 1. Dark Automotive Speedometer Gauge Card */}
+                                    <div
+                                        ref={scrapBenefitRef}
+                                        className="scroll-mt-20 bg-gradient-to-br from-[#192332] via-[#111926] to-[#0a0f18] rounded-2xl p-3 sm:p-5 text-white relative overflow-hidden shadow-xl border border-slate-700/70"
+                                    >
+                                        {/* Subtle inner ambient light */}
+                                        <div className="absolute -top-16 left-1/3 w-64 h-40 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
+                                        <div className="absolute -bottom-16 right-10 w-56 h-40 bg-[#E31E24]/10 rounded-full blur-3xl pointer-events-none" />
 
-                                            {/* Breakdown Box */}
-                                            <div className={`grid ${formData.buyNew === "no" ? "grid-cols-1" : "grid-cols-2"} gap-2 sm:gap-3 mb-2 sm:mb-3`}>
-                                                <div className="border border-white/10 bg-white/[0.02] rounded-xl p-2 sm:p-3">
-                                                    <p className="text-[7.5px] sm:text-[8px] font-bold text-slate-400 uppercase tracking-wider">{t("evaluationFinalized.scrapValue")}</p>
-                                                    <p className="text-[11px] sm:text-xs font-black text-white mt-0.5">₹{formatCurrency(minScrapValue)} - ₹{formatCurrency(maxScrapValue)}</p>
-                                                </div>
+                                        {/* Top Row: Speedometer Gauge + Total Potential Benefit */}
+                                        <div className="relative z-10 flex flex-row items-center justify-center sm:justify-between gap-3.5 sm:gap-6 pb-0 sm:pb-5">
+                                            {/* Automotive Gauge SVG */}
+                                            <div className="relative w-28 sm:w-48 h-16 sm:h-28 flex items-end justify-center shrink-0">
+                                                <svg viewBox="0 0 220 125" className="w-full h-full overflow-visible">
+                                                    <defs>
+                                                        <linearGradient id="gaugeArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                                                            <stop offset="0%" stopColor="#34d399" />
+                                                            <stop offset="50%" stopColor="#94a3b8" />
+                                                            <stop offset="100%" stopColor="#ef4444" />
+                                                        </linearGradient>
+                                                        <filter id="needleGlow" x="-30%" y="-30%" width="160%" height="160%">
+                                                            <feGaussianBlur stdDeviation="2.5" result="blur" />
+                                                            <feMerge>
+                                                                <feMergeNode in="blur" />
+                                                                <feMergeNode in="SourceGraphic" />
+                                                            </feMerge>
+                                                        </filter>
+                                                    </defs>
+                                                    {/* Outer metallic rim */}
+                                                    <path
+                                                        d="M 20 110 A 90 90 0 0 1 200 110"
+                                                        fill="none"
+                                                        stroke="rgba(148,163,184,0.22)"
+                                                        strokeWidth="12"
+                                                        strokeLinecap="round"
+                                                    />
+                                                    {/* Colored progress arc */}
+                                                    <path
+                                                        d="M 26 110 A 84 84 0 0 1 194 110"
+                                                        fill="none"
+                                                        stroke="url(#gaugeArcGrad)"
+                                                        strokeWidth="5"
+                                                        strokeLinecap="round"
+                                                        opacity="0.9"
+                                                    />
+                                                    {/* Inner subtle dial fill */}
+                                                    <path
+                                                        d="M 42 110 A 68 68 0 0 1 178 110"
+                                                        fill="rgba(255,255,255,0.03)"
+                                                        stroke="rgba(255,255,255,0.08)"
+                                                        strokeWidth="1"
+                                                    />
+                                                    {/* Gauge tick marks */}
+                                                    {Array.from({ length: 13 }).map((_, idx) => {
+                                                        const angleDeg = 180 - idx * 15;
+                                                        const rad = (angleDeg * Math.PI) / 180;
+                                                        const x1 = 110 + 70 * Math.cos(rad);
+                                                        const y1 = 110 - 70 * Math.sin(rad);
+                                                        const x2 = 110 + (idx % 3 === 0 ? 60 : 64) * Math.cos(rad);
+                                                        const y2 = 110 - (idx % 3 === 0 ? 60 : 64) * Math.sin(rad);
+                                                        return (
+                                                            <line
+                                                                key={idx}
+                                                                x1={x1}
+                                                                y1={y1}
+                                                                x2={x2}
+                                                                y2={y2}
+                                                                stroke={idx >= 9 ? "#f87171" : idx <= 3 ? "#34d399" : "rgba(226,232,240,0.6)"}
+                                                                strokeWidth={idx % 3 === 0 ? "2.2" : "1.2"}
+                                                                strokeLinecap="round"
+                                                            />
+                                                        );
+                                                    })}
+                                                    {/* Animated Red Needle — fluctuates for 2s in sync with count-up, centered at (110, 110) */}
+                                                    <g transform="translate(110, 110)">
+                                                        <motion.g
+                                                            initial={{ rotate: -80 }}
+                                                            animate={{ rotate: [-80, 62, -18, 56, 22, 52, 40, 46] }}
+                                                            transition={{ duration: 2, ease: "easeInOut" }}
+                                                            filter="url(#needleGlow)"
+                                                        >
+                                                            {/* Invisible symmetric circle ensures exact center pivot at (0,0) */}
+                                                            <circle cx="0" cy="0" r="74" fill="none" />
+                                                            <polygon points="-3.2,4 3.2,4 0,-74" fill="#E31E24" />
+                                                        </motion.g>
+                                                    </g>
+                                                    {/* Center Hub */}
+                                                    <circle cx="110" cy="110" r="8" fill="#1e293b" stroke="#94a3b8" strokeWidth="2" />
+                                                    <circle cx="110" cy="110" r="3" fill="#E31E24" />
+                                                </svg>
+                                            </div>
+
+                                            {/* Total Potential Benefit Readout */}
+                                            <div className="text-left flex-1">
+                                                <p className="text-[10px] sm:text-sm font-semibold text-slate-300 tracking-wide mb-0.5 sm:mb-1">
+                                                    {t("evaluationFinalized.totalBenefit")}
+                                                </p>
+                                                <h3 className="text-2xl sm:text-4xl font-black text-white leading-none tracking-tight tabular-nums">
+                                                    ₹{formatCurrency(animatedBenefit)}<span className="text-slate-300">*</span>
+                                                </h3>
                                                 {formData.buyNew !== "no" && (
-                                                    <div className="border border-emerald-500/10 bg-emerald-500/[0.02] rounded-xl p-2 sm:p-3">
-                                                        <p className="text-[7.5px] sm:text-[8px] font-bold text-emerald-400 uppercase tracking-wider">{t("evaluationFinalized.cdCertificate")}</p>
-                                                        <p className="text-[11px] sm:text-xs font-black text-emerald-400 mt-0.5">
+                                                    <div className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[10px] font-bold">
+                                                        <span>{t("evaluationFinalized.cdCertificate")}:</span>
+                                                        <span>
                                                             {formData.buyNew === "yes" && cdDiscount === null ? (
-                                                                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400 inline" />
+                                                                <Loader2 className="w-3 h-3 animate-spin inline" />
                                                             ) : `+ ₹${formatCurrency(potentialCDDiscount)}`}
-                                                        </p>
+                                                        </span>
                                                     </div>
                                                 )}
                                             </div>
-
-                                            <span className="inline-block px-2 py-0.5 bg-black/40 border border-white/10 text-slate-200 text-[7px] sm:text-[7.5px] font-bold rounded-full tracking-wider uppercase mb-1">
-                                                {t("evaluationFinalized.marketRate")}
-                                            </span>
-
-                                            <p className="text-slate-400 text-[7.5px] sm:text-[8px] leading-normal italic mt-0.5">
-                                                {formData.buyNew === "no"
-                                                    ? t("evaluationFinalized.disclaimerNoBuy", { weight: weightNum })
-                                                    : t("evaluationFinalized.disclaimerBuy", { weight: weightNum })}
-                                            </p>
                                         </div>
-                                    </div>
 
-                                    {/* eKYC / Precise Valuation Action Button — desktop only (hidden on mobile, shown after bill) */}
-                                    <div className="hidden lg:block pt-1 relative z-10">
-                                        {/* Pulsing Light Glow Backdrop (Behind Button) */}
-                                        <div className="absolute inset-x-0 bottom-0 top-1 bg-[#E31E24]/20 blur-md rounded-xl animate-[pulse_2.5s_infinite] -z-10 pointer-events-none" />
-                                        <a
-                                            href="/ekyc"
-                                            onClick={() => {
-                                                localStorage.setItem("kycFormData", JSON.stringify(formData));
-                                                localStorage.setItem("kycSource", "scrap");
-                                            }}
-                                            className="w-full flex items-center justify-center gap-2 px-6 py-4 bg-gradient-to-r from-[#E31E24] via-red-500 to-rose-600 hover:from-red-600 hover:to-rose-700 text-white font-black rounded-xl border border-red-600/30 hover:border-white/60 transition-all duration-200 ease-out uppercase tracking-widest text-sm sm:text-base relative overflow-hidden group hover:scale-[1.03] hover:-translate-y-0.5 active:scale-[0.95] active:brightness-95 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.45),_inset_0_-4px_0_rgba(0,0,0,0.2),_0_8px_16px_rgba(227,30,36,0.3)] active:shadow-[inset_0_1px_0_rgba(255,255,255,0.3),_inset_0_-2px_0_rgba(0,0,0,0.2),_0_4px_8px_rgba(227,30,36,0.2)]"
-                                        >
-                                            {/* Upward Floating Bubbles Animation */}
-                                            <div className="absolute inset-0 pointer-events-none overflow-hidden">
-                                                {[...Array(6)].map((_, i) => {
-                                                    const sizes = [12, 16, 20, 14, 18, 22];
-                                                    const xPositions = ["12%", "28%", "45%", "62%", "78%", "90%"];
-                                                    const delays = [0, 0.7, 1.5, 2.2, 3.0, 3.7];
-                                                    const durations = [3.2, 4.0, 3.5, 4.5, 3.8, 4.2];
-                                                    return (
-                                                        <motion.span
-                                                            key={i}
-                                                            className="absolute rounded-full bg-white/35"
-                                                            style={{
-                                                                width: sizes[i % sizes.length],
-                                                                height: sizes[i % sizes.length],
-                                                                left: xPositions[i % xPositions.length],
-                                                                bottom: "-25px",
-                                                            }}
-                                                            animate={{
-                                                                y: [0, -95],
-                                                                opacity: [0, 0.65, 0.65, 0],
-                                                                scale: [0.8, 1.2, 0.8],
-                                                            }}
-                                                            transition={{
-                                                                duration: durations[i % durations.length],
-                                                                repeat: Infinity,
-                                                                delay: delays[i % delays.length],
-                                                                ease: "linear",
-                                                            }}
-                                                        />
-                                                    );
-                                                })}
+                                        {/* Middle Recessed Metrics Grid (Hidden on mobile, visible on sm+) */}
+                                        <div className="hidden sm:block relative z-10 rounded-xl border border-white/10 bg-white/[0.03] overflow-hidden">
+                                            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/10">
+                                                {/* Col 1-2: Scrap Value (Expanded across 2 columns) */}
+                                                <div className="sm:col-span-2 p-3 sm:px-4 text-left flex flex-col justify-center">
+                                                    <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">
+                                                        {t("evaluationFinalized.scrapValue")}
+                                                    </p>
+                                                    <p className="text-sm sm:text-base font-black text-white tracking-tight">
+                                                        ₹{formatCurrency(minScrapValue)} - ₹{formatCurrency(maxScrapValue)}
+                                                    </p>
+                                                </div>
+
+                                                {/* Col 3: Running Car Animation matching dark UI */}
+                                                <div className="p-2.5 sm:px-3 flex items-center justify-center relative overflow-hidden">
+                                                    <div className="relative w-full max-w-[130px] h-11 flex items-center justify-center overflow-hidden">
+                                                        <svg viewBox="0 0 130 44" className="w-full h-full overflow-visible">
+                                                            <defs>
+                                                                <linearGradient id="runningCarBody" x1="0%" y1="0%" x2="100%" y2="0%">
+                                                                    <stop offset="0%" stopColor="#b91c1c" />
+                                                                    <stop offset="55%" stopColor="#E31E24" />
+                                                                    <stop offset="100%" stopColor="#f43f5e" />
+                                                                </linearGradient>
+                                                                <linearGradient id="headlightBeam" x1="0%" y1="50%" x2="100%" y2="50%">
+                                                                    <stop offset="0%" stopColor="#fde68a" stopOpacity="0.65" />
+                                                                    <stop offset="100%" stopColor="#fde68a" stopOpacity="0" />
+                                                                </linearGradient>
+                                                            </defs>
+
+                                                            {/* Moving Wind / Speed Lines */}
+                                                            <motion.g
+                                                                animate={{ x: [14, -22], opacity: [0, 0.7, 0] }}
+                                                                transition={{ duration: 0.7, repeat: Infinity, ease: "linear" }}
+                                                            >
+                                                                <line x1="8" y1="14" x2="22" y2="14" stroke="#94a3b8" strokeWidth="1.2" strokeLinecap="round" />
+                                                                <line x1="2" y1="21" x2="18" y2="21" stroke="#34d399" strokeWidth="1.2" strokeLinecap="round" />
+                                                            </motion.g>
+
+                                                            {/* Animated Car Group (subtle engine/suspension bounce) */}
+                                                            <motion.g
+                                                                animate={{ y: [0, -1.2, 0] }}
+                                                                transition={{ duration: 0.42, repeat: Infinity, ease: "easeInOut" }}
+                                                            >
+                                                                {/* Headlight Beam */}
+                                                                <polygon points="99,24 128,17 128,31" fill="url(#headlightBeam)" />
+
+                                                                {/* Car Lower Body */}
+                                                                <path
+                                                                    d="M 26 29 L 26 21 C 26 19 28 18 31 17 L 41 16 L 52 9 C 54 7.5 57 7 60 7 L 75 7 C 79 7 82 9 85 13 L 91 17 L 99 18.5 C 101.5 19 103 21 103 23.5 L 103 28.5 C 103 29.8 101.8 30.5 100 30.5 L 28 30.5 C 26.8 30.5 26 29.8 26 29 Z"
+                                                                    fill="url(#runningCarBody)"
+                                                                />
+
+                                                                {/* Cabin Windows */}
+                                                                <path
+                                                                    d="M 45 16 L 53 10.5 C 54.5 9.6 56.5 9.2 59 9.2 L 64 9.2 L 64 16 Z"
+                                                                    fill="#0f172a"
+                                                                    opacity="0.88"
+                                                                />
+                                                                <path
+                                                                    d="M 66.5 9.2 L 74.5 9.2 C 77.5 9.2 79.8 10.6 82 13.5 L 84.5 16 L 66.5 16 Z"
+                                                                    fill="#1e293b"
+                                                                    opacity="0.9"
+                                                                />
+
+                                                                {/* Sleek Body Accent Line */}
+                                                                <line x1="32" y1="22" x2="96" y2="22" stroke="rgba(255,255,255,0.28)" strokeWidth="1" strokeLinecap="round" />
+
+                                                                {/* Headlight & Taillight */}
+                                                                <rect x="99" y="21.5" width="3.5" height="2.4" rx="1" fill="#fef08a" />
+                                                                <rect x="26" y="20.5" width="2.5" height="3" rx="0.8" fill="#fb7185" />
+                                                            </motion.g>
+
+                                                            {/* Rear Wheel (spinning) */}
+                                                            <g transform="translate(42, 30.5)">
+                                                                <circle cx="0" cy="0" r="6.2" fill="#090d16" stroke="#475569" strokeWidth="1.4" />
+                                                                <motion.g
+                                                                    animate={{ rotate: 360 }}
+                                                                    transition={{ duration: 0.55, repeat: Infinity, ease: "linear" }}
+                                                                >
+                                                                    <circle cx="0" cy="0" r="3.4" fill="none" stroke="#94a3b8" strokeWidth="0.9" />
+                                                                    <line x1="-3" y1="0" x2="3" y2="0" stroke="#e2e8f0" strokeWidth="1" />
+                                                                    <line x1="0" y1="-3" x2="0" y2="3" stroke="#e2e8f0" strokeWidth="1" />
+                                                                </motion.g>
+                                                            </g>
+
+                                                            {/* Front Wheel (spinning) */}
+                                                            <g transform="translate(86, 30.5)">
+                                                                <circle cx="0" cy="0" r="6.2" fill="#090d16" stroke="#475569" strokeWidth="1.4" />
+                                                                <motion.g
+                                                                    animate={{ rotate: 360 }}
+                                                                    transition={{ duration: 0.55, repeat: Infinity, ease: "linear" }}
+                                                                >
+                                                                    <circle cx="0" cy="0" r="3.4" fill="none" stroke="#94a3b8" strokeWidth="0.9" />
+                                                                    <line x1="-3" y1="0" x2="3" y2="0" stroke="#e2e8f0" strokeWidth="1" />
+                                                                    <line x1="0" y1="-3" x2="0" y2="3" stroke="#e2e8f0" strokeWidth="1" />
+                                                                </motion.g>
+                                                            </g>
+
+                                                            {/* Moving Road Strip */}
+                                                            <line x1="0" y1="38.5" x2="130" y2="38.5" stroke="rgba(148,163,184,0.22)" strokeWidth="1" />
+                                                            <motion.g
+                                                                animate={{ x: [0, -26] }}
+                                                                transition={{ duration: 0.45, repeat: Infinity, ease: "linear" }}
+                                                            >
+                                                                <line x1="6" y1="38.5" x2="18" y2="38.5" stroke="#34d399" strokeWidth="1.4" strokeLinecap="round" opacity="0.7" />
+                                                                <line x1="32" y1="38.5" x2="44" y2="38.5" stroke="#94a3b8" strokeWidth="1.4" strokeLinecap="round" opacity="0.55" />
+                                                                <line x1="58" y1="38.5" x2="70" y2="38.5" stroke="#34d399" strokeWidth="1.4" strokeLinecap="round" opacity="0.7" />
+                                                                <line x1="84" y1="38.5" x2="96" y2="38.5" stroke="#94a3b8" strokeWidth="1.4" strokeLinecap="round" opacity="0.55" />
+                                                                <line x1="110" y1="38.5" x2="122" y2="38.5" stroke="#34d399" strokeWidth="1.4" strokeLinecap="round" opacity="0.7" />
+                                                                <line x1="136" y1="38.5" x2="148" y2="38.5" stroke="#94a3b8" strokeWidth="1.4" strokeLinecap="round" opacity="0.55" />
+                                                            </motion.g>
+                                                        </svg>
+                                                    </div>
+                                                </div>
                                             </div>
-                                            <span className="relative z-10">
-                                                GET MORE PRECISE VALUATION
-                                            </span>
-                                        </a>
-                                    </div>
 
-                                    {/* 2x2 Grid of Benefit Cards */}
-                                    <div className={`grid ${formData.buyNew === "no" ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-1 sm:grid-cols-2"} gap-2 sm:gap-3`}>
-                                        {/* Card 1: CD Certificate */}
-                                        {formData.buyNew !== "no" && (
-                                            <div className="bg-[#f0fdf4] border border-emerald-100 rounded-xl p-2.5 sm:p-3 relative shadow-sm hover:shadow-md transition-all">
-                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 absolute top-3.5 right-3.5" />
-                                                <p className="text-[8px] sm:text-[9px] font-black text-emerald-600 uppercase tracking-wider">CD CERTIFICATE</p>
-                                                <p className="text-base sm:text-lg font-black text-emerald-600 mt-0.5">
-                                                    {formData.buyNew === "yes" && cdDiscount === null ? (
-                                                        <Loader2 className="w-3.5 h-3.5 animate-spin inline text-emerald-600" />
-                                                    ) : `+ ₹${formatCurrency(potentialCDDiscount)}`}
+                                            {/* Bottom Calculation Notes Strip */}
+                                            <div className="border-t border-white/10 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-4 text-left bg-black/20">
+                                                <span className="text-[10px] font-bold text-slate-300 shrink-0">
+                                                    Calculation Notes
+                                                </span>
+                                                <p className="text-[10px] text-slate-400 leading-snug">
+                                                    {formData.buyNew === "no"
+                                                        ? t("evaluationFinalized.disclaimerNoBuy", { weight: weightNum })
+                                                        : t("evaluationFinalized.disclaimerBuy", { weight: weightNum })}
                                                 </p>
-                                                <p className="text-[8px] sm:text-[9px] text-emerald-800/80 font-semibold mt-0.5 leading-tight">Registration & tax waiver</p>
                                             </div>
-                                        )}
-
-                                        {/* Card 2: Dealer OEM Discount */}
-                                        <div className="hidden sm:block bg-[#f8fafc] border border-slate-200 rounded-xl p-2.5 sm:p-3 relative hover:shadow-sm transition-all">
-                                            <p className="text-[8px] sm:text-[9px] font-black text-slate-500 uppercase tracking-wider">DEALER OEM DISCOUNT</p>
-                                            <p className="text-base sm:text-lg font-black text-slate-800 mt-0.5">Up to ₹{formatCurrency(dealerOemDiscount)}</p>
-                                            <p className="text-[8px] sm:text-[9px] text-slate-500 font-semibold mt-0.5 leading-tight">Scrappage exchange benefits</p>
-                                        </div>
-
-                                        {/* Card 3: Green Finance */}
-                                        <div className="hidden sm:block bg-[#f8fafc] border border-slate-200 rounded-xl p-2.5 sm:p-3 relative hover:shadow-sm transition-all">
-                                            <p className="text-[8px] sm:text-[9px] font-black text-slate-500 uppercase tracking-wider">GREEN FINANCE</p>
-                                            <p className="text-base sm:text-lg font-black text-slate-800 mt-0.5">Up to ₹{formatCurrency(greenFinanceSavings)}</p>
-                                            <p className="text-[8px] sm:text-[9px] text-slate-500 font-semibold mt-0.5 leading-tight">Lower interest green loans</p>
-                                        </div>
-
-                                        {/* Card 4: Green Insurance */}
-                                        <div className="hidden sm:block bg-[#f8fafc] border border-slate-200 rounded-xl p-2.5 sm:p-3 relative hover:shadow-sm transition-all">
-                                            <p className="text-[8px] sm:text-[9px] font-black text-slate-500 uppercase tracking-wider">GREEN INSURANCE</p>
-                                            <p className="text-base sm:text-lg font-black text-slate-800 mt-0.5">Up to ₹{formatCurrency(greenInsuranceSavings)}</p>
-                                            <p className="text-[8px] sm:text-[9px] text-slate-500 font-semibold mt-0.5 leading-tight">Eco insurance rebates</p>
                                         </div>
                                     </div>
+
+                                    {/* 2. Get More Precise Valuation Action Card (Desktop only — mobile CTA is below Benefit Summary) */}
+                                    <div className="hidden sm:block bg-white border border-slate-200/90 rounded-2xl p-5 shadow-[0_6px_24px_rgba(15,23,42,0.06)]">
+                                        <h3 className="hidden sm:block text-sm sm:text-base font-black text-slate-900 text-center mb-3.5 tracking-tight">
+                                            Get More Precise Valuation
+                                        </h3>
+
+                                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3 items-stretch">
+                                            {/* Left: Upload RC/Photos (Desktop only) */}
+                                            <a
+                                                href="/ekyc"
+                                                onClick={handleEkycNavigate}
+                                                className="hidden sm:flex sm:col-span-3 flex-col items-center justify-center text-center px-3 py-3 rounded-xl bg-slate-50/70 hover:bg-red-50/60 border border-slate-200/90 hover:border-[#E31E24]/50 text-slate-800 hover:text-[#E31E24] font-bold text-xs leading-snug transition-all duration-200 shadow-2xs"
+                                            >
+                                                <span>Upload</span>
+                                                <span>RC/Photos</span>
+                                            </a>
+
+                                            {/* Center: Main Red CTA Button with Camera Icon & Blinking Effect */}
+                                            <motion.a
+                                                href="/ekyc"
+                                                onClick={handleEkycNavigate}
+                                                animate={{
+                                                    boxShadow: [
+                                                        "inset 0 1.5px 0 rgba(255,255,255,0.35), inset 0 -3px 0 rgba(0,0,0,0.2), 0 0 0 0px rgba(227,30,36,0), 0 8px 18px rgba(227,30,36,0.28)",
+                                                        "inset 0 1.5px 0 rgba(255,255,255,0.5), inset 0 -3px 0 rgba(0,0,0,0.2), 0 0 0 5px rgba(227,30,36,0.22), 0 12px 26px rgba(227,30,36,0.48)",
+                                                        "inset 0 1.5px 0 rgba(255,255,255,0.35), inset 0 -3px 0 rgba(0,0,0,0.2), 0 0 0 0px rgba(227,30,36,0), 0 8px 18px rgba(227,30,36,0.28)",
+                                                    ],
+                                                    filter: ["brightness(1)", "brightness(1.12)", "brightness(1)"],
+                                                }}
+                                                transition={{
+                                                    duration: 1.5,
+                                                    repeat: Infinity,
+                                                    ease: "easeInOut",
+                                                }}
+                                                className="sm:col-span-6 flex items-center justify-center gap-3 px-5 py-3.5 bg-gradient-to-r from-[#D93829] via-[#E31E24] to-[#C81E24] hover:from-[#c92d1f] hover:to-[#b0161c] text-white font-black rounded-xl border border-red-700/30 transition-transform duration-200 ease-out uppercase tracking-wider text-xs sm:text-[13px] relative overflow-hidden group hover:scale-[1.02] hover:-translate-y-0.5 active:scale-[0.97]"
+                                            >
+                                                <span className="relative z-10 text-center leading-tight">
+                                                    GET MORE PRECISE<br className="hidden sm:inline" /> VALUATION
+                                                </span>
+                                                <Camera className="w-5 h-5 shrink-0 relative z-10 text-white/95 group-hover:scale-110 transition-transform" />
+                                            </motion.a>
+
+                                            {/* Right: Schedule Inspection (Desktop only) */}
+                                            <a
+                                                href="/ekyc"
+                                                onClick={handleEkycNavigate}
+                                                className="hidden sm:flex sm:col-span-3 flex-col items-center justify-center text-center px-3 py-3 rounded-xl bg-slate-50/70 hover:bg-red-50/60 border border-slate-200/90 hover:border-[#E31E24]/50 text-slate-800 hover:text-[#E31E24] font-bold text-xs leading-snug transition-all duration-200 shadow-2xs"
+                                            >
+                                                <span>Schedule</span>
+                                                <span>Inspection</span>
+                                            </a>
+                                        </div>
+                                    </div>
+
+                                    {/* Concise Bottom Footnote (Desktop only) */}
+                                    <p className="hidden sm:block text-[10px] sm:text-[11px] text-slate-400 text-center leading-relaxed px-2">
+                                        {formData.buyNew === "no"
+                                            ? "*Our team will assist you in getting the best scrap value, Dealer OEM Discount, Green Finance Savings, and Green Insurance Savings."
+                                            : "*Our team will assist you in getting the best scrap value, CD Certificate benefit, and partner savings."}
+                                    </p>
                                 </div>
 
-                                {/* Right Column: Invoice Benefit Summary Receipt (5 cols) */}
+                                {/* Right Column: Benefit Summary & Details Card (5 cols) */}
                                 <div className="lg:col-span-5">
-                                    <div className="bg-[#f8fafc] border border-slate-200/80 rounded-[1.25rem] sm:rounded-[1.5rem] p-4 sm:p-5 md:p-6 flex flex-col justify-between shadow-inner h-full">
-                                        <div className="space-y-3 sm:space-y-4">
-                                            {/* Invoice Header */}
-                                            <div className="flex items-start justify-between">
-                                                <div>
-                                                    <p className="text-[8px] sm:text-[9px] font-black text-slate-400 uppercase tracking-wider mb-0.5">EST. INVOICE</p>
-                                                    <h4 className="text-slate-900 font-black text-sm sm:text-md leading-tight uppercase tracking-tight">BENEFIT SUMMARY RECEIPT</h4>
-                                                </div>
-                                                <span className="bg-red-50 text-red-500 border border-red-150 text-[8px] font-black px-2 py-0.5 rounded uppercase tracking-wider">EST-BILL</span>
-                                            </div>
+                                    <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 md:p-6 flex flex-col justify-between shadow-[0_8px_30px_rgba(15,23,42,0.06)] h-full text-left">
+                                        <div className="space-y-4">
+                                            {/* Card Title & Vehicle Info */}
+                                            <div>
+                                                <h4 className="text-slate-900 font-black text-base tracking-tight mb-2.5">
+                                                    Benefit Summary &amp; Details
+                                                </h4>
+                                                <p className="hidden sm:block text-xs font-bold text-slate-700 mb-1.5">Vehicle Info</p>
+                                                <p className="text-xs sm:text-[13px] font-black text-slate-900 leading-snug mb-3">
+                                                    {formData.brand || "Hyundai Motor India Ltd"} {formData.model || "Santro XG"} ({formData.year || "2005"})
+                                                </p>
 
-                                            {/* Dotted Divider */}
-                                            <div className="border-t border-dashed border-slate-300 my-3 sm:my-4" />
-
-                                            {/* Row: SCRAP VEHICLE */}
-                                            <div className="flex justify-between items-start gap-4 text-xs">
-                                                <span className="text-slate-400 font-bold uppercase tracking-wider text-[9px] sm:text-[10px]">SCRAP VEHICLE</span>
-                                                <span className="text-slate-900 font-black text-right uppercase max-w-[200px] leading-tight text-[11px] sm:text-xs">
-                                                    {formData.brand || "HYUNDAI MOTOR INDIA LTD"} {formData.model || "SANTRO XG"} ({formData.year || "2005"})
-                                                </span>
-                                            </div>
-
-                                            {/* Row: UNLADEN WEIGHT */}
-                                            <div className="flex justify-between items-center text-xs">
-                                                <span className="text-slate-400 font-bold uppercase tracking-wider text-[9px] sm:text-[10px]">UNLADEN WEIGHT</span>
-                                                <span className="text-slate-900 font-black text-[11px] sm:text-xs">{weightNum} kg</span>
-                                            </div>
-
-                                            {/* Row: BASE RATE / KG */}
-                                            <div className="flex justify-between items-center text-xs">
-                                                <span className="text-slate-400 font-bold uppercase tracking-wider text-[9px] sm:text-[10px]">BASE RATE / KG</span>
-                                                <span className="text-slate-900 font-black text-[11px] sm:text-xs">₹{ratePerKg} / kg</span>
-                                            </div>
-
-                                            {/* Solid Divider */}
-                                            <div className="border-t border-slate-200 my-3 sm:my-4" />
-
-                                            {/* Itemized Rows */}
-                                            <div className="space-y-2.5 sm:space-y-3.5">
-                                                <div className="flex justify-between items-center text-xs">
-                                                    <span className="text-slate-600 font-medium text-[11px] sm:text-xs">Scrap Value Estimate (Average)</span>
-                                                    <span className="text-slate-900 font-extrabold text-[11px] sm:text-xs">₹{formatCurrency(averageScrapValue)}</span>
-                                                </div>
-
-                                                {formData.buyNew !== "no" && (
-                                                    <div className="flex justify-between items-center text-xs">
-                                                        <span className="text-emerald-600 font-bold text-[11px] sm:text-xs">CD Certificate Advantage</span>
-                                                        <span className="text-emerald-600 font-extrabold text-[11px] sm:text-xs">+ ₹{formatCurrency(potentialCDDiscount)}</span>
+                                                <div className="space-y-2 text-xs">
+                                                    <div className="flex justify-between items-center">
+                                                        <span className="text-slate-500 font-medium">Unladen Weight</span>
+                                                        <span className="text-slate-900 font-extrabold">{weightNum} kg</span>
                                                     </div>
-                                                )}
-
-                                                <div className="flex justify-between items-center text-xs">
-                                                    <span className="text-slate-600 font-medium text-[11px] sm:text-xs">Dealer OEM Discount</span>
-                                                    <span className="text-slate-900 font-extrabold text-[11px] sm:text-xs">+ ₹{formatCurrency(dealerOemDiscount)}</span>
-                                                </div>
-
-                                                <div className="flex justify-between items-center text-xs">
-                                                    <span className="text-slate-600 font-medium text-[11px] sm:text-xs">Green Finance Savings</span>
-                                                    <span className="text-slate-900 font-extrabold text-[11px] sm:text-xs">+ ₹{formatCurrency(greenFinanceSavings)}</span>
-                                                </div>
-
-                                                <div className="flex justify-between items-center text-xs">
-                                                    <span className="text-slate-600 font-medium text-[11px] sm:text-xs">Green Insurance Savings</span>
-                                                    <span className="text-slate-900 font-extrabold text-[11px] sm:text-xs">+ ₹{formatCurrency(greenInsuranceSavings)}</span>
+                                                    <div className="flex justify-between items-center">
+                                                        <span className="text-slate-500 font-medium">Base Rate</span>
+                                                        <span className="text-slate-900 font-extrabold">₹{ratePerKg}/kg</span>
+                                                    </div>
                                                 </div>
                                             </div>
 
-                                            {/* Dashed Divider */}
-                                            <div className="border-t border-dashed border-slate-300 my-3 sm:my-4" />
+                                            {/* Divider */}
+                                            <div className="border-t border-slate-100" />
 
-                                            {/* Grand Total Benefit Card */}
-                                            <div className="bg-[#0f172a] rounded-[1.25rem] p-3.5 sm:p-4 text-white flex items-center justify-between shadow-md border border-slate-800">
+                                            {/* Detailed Value Breakdown */}
+                                            <div>
+                                                <p className="text-xs font-black text-slate-900 mb-3">Detailed Value Breakdown</p>
+                                                <div className="space-y-2.5 text-xs">
+                                                    <div className="flex justify-between items-center">
+                                                        <span className="text-slate-600 font-medium">Scrap Value Estimate (Average)</span>
+                                                        <span className="text-slate-900 font-extrabold">₹{formatCurrency(averageScrapValue)}</span>
+                                                    </div>
+
+                                                    {formData.buyNew !== "no" && (
+                                                        <div className="flex justify-between items-center">
+                                                            <span className="text-emerald-600 font-bold">CD Certificate Advantage</span>
+                                                            <span className="text-emerald-600 font-extrabold">+ ₹{formatCurrency(potentialCDDiscount)}</span>
+                                                        </div>
+                                                    )}
+
+                                                    <div className="flex justify-between items-center">
+                                                        <span className="text-slate-600 font-medium">Dealer OEM Discount</span>
+                                                        <span className="text-slate-900 font-extrabold">+ ₹{formatCurrency(dealerOemDiscount)}</span>
+                                                    </div>
+
+                                                    <div className="flex justify-between items-center">
+                                                        <span className="text-slate-600 font-medium">Green Finance Savings</span>
+                                                        <span className="text-slate-900 font-extrabold">+ ₹{formatCurrency(greenFinanceSavings)}</span>
+                                                    </div>
+
+                                                    <div className="flex justify-between items-center">
+                                                        <span className="text-slate-600 font-medium">Green Insurance Savings</span>
+                                                        <span className="text-slate-900 font-extrabold">+ ₹{formatCurrency(greenInsuranceSavings)}</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            {/* Grand Total Benefit Dark Pill */}
+                                            <div className="bg-gradient-to-r from-[#0e1522] to-[#162032] rounded-2xl p-4 text-white flex items-center justify-between shadow-lg border border-slate-800 mt-2">
                                                 <div>
-                                                    <p className="text-[8px] sm:text-[9px] font-black text-emerald-400 uppercase tracking-wider mb-0.5">GRAND TOTAL BENEFIT</p>
-                                                    <p className="text-[9px] sm:text-[10px] text-slate-300 font-medium">
+                                                    <p className="text-[8.5px] sm:text-[9px] font-black text-emerald-400 uppercase tracking-wider mb-0.5">
+                                                        GRAND TOTAL BENEFIT
+                                                    </p>
+                                                    <p className="text-[10px] text-slate-300 font-medium">
                                                         {formData.buyNew === "no" ? "Scrap + Partner Savings" : "Scrap + CD + Partner Savings"}
                                                     </p>
                                                 </div>
-                                                <span className="text-xl sm:text-2xl font-black text-white">₹{formatCurrency(grandTotalBenefit)}</span>
+                                                <span className="text-xl sm:text-2xl font-black text-white">
+                                                    ₹{formatCurrency(grandTotalBenefit)}
+                                                </span>
+                                            </div>
+                                            {/* Mobile-only Blinking GET MORE PRECISE VALUATION CTA Button (below Grand Total Benefit, above disclaimer) */}
+                                            <div className="sm:hidden pt-1">
+                                                <motion.a
+                                                    href="/ekyc"
+                                                    onClick={handleEkycNavigate}
+                                                    animate={{
+                                                        boxShadow: [
+                                                            "inset 0 1.5px 0 rgba(255,255,255,0.35), inset 0 -3px 0 rgba(0,0,0,0.2), 0 0 0 0px rgba(227,30,36,0), 0 8px 18px rgba(227,30,36,0.28)",
+                                                            "inset 0 1.5px 0 rgba(255,255,255,0.5), inset 0 -3px 0 rgba(0,0,0,0.2), 0 0 0 5px rgba(227,30,36,0.22), 0 12px 26px rgba(227,30,36,0.48)",
+                                                            "inset 0 1.5px 0 rgba(255,255,255,0.35), inset 0 -3px 0 rgba(0,0,0,0.2), 0 0 0 0px rgba(227,30,36,0), 0 8px 18px rgba(227,30,36,0.28)",
+                                                        ],
+                                                        filter: ["brightness(1)", "brightness(1.12)", "brightness(1)"],
+                                                    }}
+                                                    transition={{
+                                                        duration: 1.5,
+                                                        repeat: Infinity,
+                                                        ease: "easeInOut",
+                                                    }}
+                                                    className="w-full flex items-center justify-center gap-3 px-5 py-3.5 bg-gradient-to-r from-[#D93829] via-[#E31E24] to-[#C81E24] hover:from-[#c92d1f] hover:to-[#b0161c] text-white font-black rounded-xl border border-red-700/30 transition-transform duration-200 ease-out uppercase tracking-wider text-xs relative overflow-hidden group active:scale-[0.97]"
+                                                >
+                                                    <span className="relative z-10 text-center leading-tight">
+                                                        GET MORE PRECISE VALUATION
+                                                    </span>
+                                                    <Camera className="w-5 h-5 shrink-0 relative z-10 text-white/95" />
+                                                </motion.a>
                                             </div>
                                         </div>
 
                                         {/* Footer Disclaimer */}
-                                        <p className="text-slate-400 text-[9px] sm:text-[10px] italic mt-4 sm:mt-6 text-center leading-normal">
+                                        <p className="text-slate-400 text-[10px] italic mt-4 text-center leading-normal">
                                             {formData.buyNew === "no"
                                                 ? "*Our team will assist you in getting the best scrap value and partner savings."
                                                 : "*Our team will assist you for getting best value of your CD Certificate."}
@@ -1329,53 +1666,6 @@ export default function ValuationWizardCard() {
                                     </div>
                                 </div>
                             </div>
-
-                            {/* eKYC button — mobile only, shown after bill */}
-                            <div className="lg:hidden pt-2 relative z-10">
-                                <div className="absolute inset-x-0 bottom-0 top-1 bg-[#E31E24]/20 blur-md rounded-xl animate-[pulse_2.5s_infinite] -z-10 pointer-events-none" />
-                                <a
-                                    href="/ekyc"
-                                    onClick={() => {
-                                        localStorage.setItem("kycFormData", JSON.stringify(formData));
-                                        localStorage.setItem("kycSource", "scrap");
-                                    }}
-                                    className="w-full flex items-center justify-center gap-2 px-6 py-4 bg-gradient-to-r from-[#E31E24] via-red-500 to-rose-600 hover:from-red-600 hover:to-rose-700 text-white font-black rounded-xl border border-red-600/30 hover:border-white/60 transition-all duration-200 ease-out uppercase tracking-widest text-sm relative overflow-hidden group active:scale-[0.95] active:brightness-95 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.45),_inset_0_-4px_0_rgba(0,0,0,0.2),_0_8px_16px_rgba(227,30,36,0.3)]"
-                                >
-                                    <div className="absolute inset-0 pointer-events-none overflow-hidden">
-                                        {[...Array(6)].map((_, i) => {
-                                            const sizes = [12, 16, 20, 14, 18, 22];
-                                            const xPositions = ["12%", "28%", "45%", "62%", "78%", "90%"];
-                                            const delays = [0, 0.7, 1.5, 2.2, 3.0, 3.7];
-                                            const durations = [3.2, 4.0, 3.5, 4.5, 3.8, 4.2];
-                                            return (
-                                                <motion.span
-                                                    key={i}
-                                                    className="absolute rounded-full bg-white/35"
-                                                    style={{
-                                                        width: sizes[i % sizes.length],
-                                                        height: sizes[i % sizes.length],
-                                                        left: xPositions[i % xPositions.length],
-                                                        bottom: "-25px",
-                                                    }}
-                                                    animate={{
-                                                        y: [0, -95],
-                                                        opacity: [0, 0.65, 0.65, 0],
-                                                        scale: [0.8, 1.2, 0.8],
-                                                    }}
-                                                    transition={{
-                                                        duration: durations[i % durations.length],
-                                                        repeat: Infinity,
-                                                        delay: delays[i % delays.length],
-                                                        ease: "linear",
-                                                    }}
-                                                />
-                                            );
-                                        })}
-                                    </div>
-                                    <span className="relative z-10">{t("evaluationFinalized.preciseValuationBtn")}</span>
-                                </a>
-                            </div>
-
                         </div>
                     </motion.div>
                 </div>
@@ -1821,7 +2111,51 @@ export default function ValuationWizardCard() {
     return (
         <>
             <div id="wizard-recaptcha-container"></div>
-            <div className={`w-full max-w-2xl mx-auto px-0 sm:px-4 transition-all duration-300`}>
+
+            {/* Mobile-only Top Browser-Style 5-Second OTP Auto-Fill Prompt (Only Yes button) */}
+            <AnimatePresence>
+                {isMobileDevice && otpSent && showTopOtpBanner && (
+                    <motion.div
+                        initial={{ opacity: 0, y: -40 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -40 }}
+                        transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                        className="fixed top-3 left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-sm bg-slate-950/95 backdrop-blur-md text-white rounded-2xl shadow-2xl border border-slate-700/80 overflow-hidden"
+                    >
+                        <div className="px-4 py-3 flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="w-8 h-8 rounded-xl bg-[#E31E24]/20 border border-[#E31E24]/40 text-[#E31E24] flex items-center justify-center shrink-0">
+                                    <Smartphone className="w-4 h-4" />
+                                </div>
+                                <div className="text-left min-w-0">
+                                    <p className="text-xs font-extrabold text-white leading-tight">
+                                        Auto-fill OTP from SMS?
+                                    </p>
+                                    <p className="text-[10px] text-slate-300 font-medium leading-tight mt-0.5">
+                                        Tap Yes to auto-fill your verification code
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handleEnableOtpAutoFill}
+                                className="px-4 py-1.5 rounded-xl bg-[#E31E24] hover:bg-red-600 text-white text-xs font-black uppercase tracking-wider shadow-md shadow-red-600/30 active:scale-95 transition-all shrink-0 cursor-pointer"
+                            >
+                                Yes
+                            </button>
+                        </div>
+                        {/* 5-second countdown progress bar */}
+                        <motion.div
+                            initial={{ width: "100%" }}
+                            animate={{ width: "0%" }}
+                            transition={{ duration: 5, ease: "linear" }}
+                            className="h-0.5 bg-[#E31E24]"
+                        />
+                    </motion.div>
+                )}
+            </AnimatePresence>
+
+            <div ref={situationCardsRef} className={`w-full max-w-2xl mx-auto px-0 sm:px-4 transition-all duration-300`}>
                 <div className="bg-white border-x-0 sm:border-x border-y border-slate-200 sm:rounded-[1rem] overflow-hidden shadow-none sm:shadow-2xl">
                     <div className="bg-slate-50 px-4 sm:px-6 py-2.5 sm:py-3 border-b border-slate-100 flex items-center justify-between">
                         <button onClick={prevStep} className="w-8 h-8 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-400 hover:text-[#E31E24] transition-all"><ArrowLeft className="w-3.5 h-3.5" /></button>
@@ -1855,45 +2189,120 @@ export default function ValuationWizardCard() {
                                             </div>
                                         )}
 
-                                        {/* Identical side-by-side cards */}
-                                        <div className="flex flex-col sm:flex-row gap-3 w-[90%] max-w-[320px] sm:w-full sm:max-w-md mx-auto px-1">
+                                        {/* Visual Image-Wave Selection Cards (Scrap left on desktop, Buy top on mobile) */}
+                                        <div className="flex flex-col sm:flex-row-reverse gap-3 sm:gap-4 w-full max-w-[295px] sm:max-w-[540px] mx-auto px-1">
                                             {[
                                                 ...(!fromHero ? [{
                                                     key: "buy",
                                                     Icon: Car,
+                                                    image: "/buy-card-car-white.jpg",
                                                     title: t("situation.buy.title"),
-                                                    subtitle: t("situation.buy.subtitle"),
+                                                    waveGradientFrom: "#2563EB",
+                                                    waveGradientTo: "#1E40AF",
+                                                    arrowColor: "text-[#1D4ED8]",
+                                                    wavePath: "M0,26 C85,42 175,40 265,24 C315,15 340,10 360,6 L360,120 L0,120 Z",
+                                                    isHighlighted: false,
                                                     onClick: () => { setDirection(1); setServiceType("buy"); setStep(0) }
                                                 }] : []),
                                                 {
                                                     key: "scrap",
                                                     Icon: Recycle,
+                                                    image: "/scrap-card-car-white.jpg",
                                                     title: t("situation.scrap.title"),
-                                                    subtitle: t("situation.scrap.subtitle"),
+                                                    waveGradientFrom: "#E31E24",
+                                                    waveGradientTo: "#B91C1C",
+                                                    arrowColor: "text-[#E31E24]",
+                                                    wavePath: "M0,14 C90,2 175,32 270,34 C315,35 340,26 360,18 L360,120 L0,120 Z",
+                                                    isHighlighted: true,
                                                     onClick: () => { setDirection(1); setServiceType("scrap"); setStep(fromHero ? 1 : 0) }
                                                 }
                                             ].map((opt) => (
-                                                <button
+                                                <motion.div
                                                     key={opt.key}
-                                                    onClick={opt.onClick}
-                                                    className="flex-1 flex flex-col items-start gap-3 p-4 rounded-2xl text-left group transition-all duration-200 bg-white border-2 border-red-100 hover:border-[#E31E24] hover:shadow-md hover:-translate-y-0.5 focus:outline-none"
+                                                    initial={{ opacity: 0, x: opt.key === "scrap" ? -80 : 80, scale: 0.95 }}
+                                                    animate={isSituationInView ? { opacity: 1, x: 0, scale: 1 } : { opacity: 0, x: opt.key === "scrap" ? -80 : 80, scale: 0.95 }}
+                                                    transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+                                                    className="w-full sm:flex-1"
                                                 >
-                                                    {/* Icon — same style on both */}
-                                                    <div className="w-11 h-11 rounded-xl bg-red-50 flex items-center justify-center group-hover:bg-red-100 transition-colors">
-                                                        <opt.Icon className="w-5 h-5 text-[#E31E24]" />
+                                                <motion.button
+                                                    type="button"
+                                                    onClick={opt.onClick}
+                                                    animate={opt.isHighlighted ? {
+                                                        boxShadow: [
+                                                            "0 0 0 2px rgba(227,30,36,0.35), 0 10px 26px rgba(227,30,36,0.16)",
+                                                            "0 0 0 5px rgba(227,30,36,0.22), 0 14px 34px rgba(227,30,36,0.32)",
+                                                            "0 0 0 2px rgba(227,30,36,0.35), 0 10px 26px rgba(227,30,36,0.16)",
+                                                        ],
+                                                    } : undefined}
+                                                    transition={opt.isHighlighted ? {
+                                                        duration: 1.8,
+                                                        repeat: Infinity,
+                                                        ease: "easeInOut",
+                                                    } : undefined}
+                                                    className={`relative w-full h-[185px] min-h-[185px] sm:h-[250px] sm:min-h-[250px] rounded-2xl overflow-hidden text-left group transition-transform duration-300 hover:-translate-y-1 active:scale-[0.98] focus:outline-none cursor-pointer bg-white ${
+                                                        opt.isHighlighted
+                                                            ? "border-2 border-[#E31E24]/70"
+                                                            : "border border-slate-200/90 shadow-[0_10px_28px_rgba(15,23,42,0.10)] hover:shadow-[0_16px_36px_rgba(15,23,42,0.16)]"
+                                                    }`}
+                                                >
+                                                    {/* Top-Right Floating Badge on Scrap Card (overlaps cleanly without shrinking image) */}
+                                                    {opt.isHighlighted && (
+                                                        <span className="absolute top-2 right-2 z-20 px-2.5 py-0.5 rounded-full bg-[#E31E24] text-white text-[9px] sm:text-[10px] font-black uppercase tracking-wider shadow-sm whitespace-nowrap">
+                                                            Get Free Valuation
+                                                        </span>
+                                                    )}
+
+                                                    {/* Top Car Photo on Pure White Background */}
+                                                    <div className="absolute inset-x-0 top-0 h-[62%] bg-white flex items-center justify-center overflow-hidden px-3 pt-2">
+                                                        <img
+                                                            src={opt.image}
+                                                            alt={opt.title}
+                                                            className="w-full h-full object-contain object-center group-hover:scale-105 transition-transform duration-500"
+                                                        />
                                                     </div>
 
-                                                    {/* Text */}
-                                                    <div className="flex-1 text-left">
-                                                        <p className="font-bold text-slate-800 text-sm leading-snug">{opt.title}</p>
-                                                        <p className="text-slate-500 text-[11px] mt-1 leading-relaxed">{opt.subtitle}</p>
-                                                    </div>
+                                                    {/* Curved Colored Wave Overlay */}
+                                                    <svg
+                                                        viewBox="0 0 360 120"
+                                                        preserveAspectRatio="none"
+                                                        className="absolute bottom-0 left-0 w-full h-[58%] pointer-events-none"
+                                                    >
+                                                        <defs>
+                                                            <linearGradient id={`wave-grad-${opt.key}`} x1="0%" y1="0%" x2="0%" y2="100%">
+                                                                <stop offset="0%" stopColor={opt.waveGradientFrom} />
+                                                                <stop offset="100%" stopColor={opt.waveGradientTo} />
+                                                            </linearGradient>
+                                                        </defs>
+                                                        {/* Subtle translucent upper crest */}
+                                                        <path
+                                                            d={opt.wavePath}
+                                                            fill={opt.waveGradientFrom}
+                                                            opacity="0.35"
+                                                            transform="translate(0, -5)"
+                                                        />
+                                                        {/* Main solid gradient wave */}
+                                                        <path
+                                                            d={opt.wavePath}
+                                                            fill={`url(#wave-grad-${opt.key})`}
+                                                        />
+                                                    </svg>
 
-                                                    {/* CTA — same on both */}
-                                                    <div className="w-full py-2 rounded-xl flex items-center justify-center gap-1.5 bg-[#E31E24] text-white text-[11px] font-bold group-hover:bg-red-700 transition-colors">
-                                                        {t("situation.getStartedBtn")} <ArrowRight className="w-3 h-3" />
+                                                    {/* Bottom Content: Icon + Title + Get Started Pill */}
+                                                    <div className="absolute bottom-0 left-0 right-0 px-3.5 sm:px-4 pb-3 sm:pb-3.5 pt-2 flex flex-col gap-2 sm:gap-2.5 z-10">
+                                                        <div className="flex items-center gap-1.5 sm:gap-2">
+                                                            <opt.Icon className="w-4 h-4 sm:w-5 sm:h-5 text-white shrink-0 drop-shadow-xs stroke-[2.3]" />
+                                                            <span className="font-extrabold text-white text-xs sm:text-[15px] tracking-tight leading-tight drop-shadow-xs">
+                                                                {opt.title}
+                                                            </span>
+                                                        </div>
+
+                                                        <div className={`w-full py-1 sm:py-1.5 px-3 sm:px-3.5 rounded-full bg-white ${opt.arrowColor} flex items-center justify-between text-[10px] sm:text-[11px] font-black uppercase tracking-wider shadow-md group-hover:shadow-lg transition-all duration-200`}>
+                                                            <span>{t("situation.getStartedBtn")}</span>
+                                                            <ChevronRight className="w-3.5 h-3.5 stroke-[3] group-hover:translate-x-0.5 transition-transform" />
+                                                        </div>
                                                     </div>
-                                                </button>
+                                                </motion.button>
+                                                </motion.div>
                                             ))}
                                         </div>
                                     </div>
@@ -2144,10 +2553,13 @@ export default function ValuationWizardCard() {
                                                     {otpSent && (
                                                         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-3">
                                                             <input
+                                                                ref={otpInputRef}
                                                                 type="tel"
+                                                                inputMode="numeric"
+                                                                autoComplete={isMobileDevice && (autoFillConsent === "listening" || autoFillConsent === "ready" || autoFillConsent === "filled") ? "one-time-code" : "off"}
                                                                 placeholder={isSandboxMode ? "Use: 000000" : "••••••"}
                                                                 value={formData.otp}
-                                                                onChange={(e) => setFormData({ ...formData, otp: e.target.value.slice(0, 6) })}
+                                                                onChange={(e) => setFormData({ ...formData, otp: e.target.value.replace(/\D/g, '').slice(0, 6) })}
                                                                 onKeyDown={(e) => {
                                                                     if (e.key === 'Enter') {
                                                                         e.preventDefault();
@@ -2408,7 +2820,7 @@ export default function ValuationWizardCard() {
                                                         className="space-y-0.5"
                                                     >
                                                         <label className="text-[8px] font-bold text-slate-400 uppercase ml-1">{t("scrapFlow.ownerName")}</label>
-                                                        <input type="text" value={formData.ownerName} onChange={(e) => setFormData({ ...formData, ownerName: e.target.value })} className="w-full px-3 py-1.5 bg-slate-50 border border-slate-100 rounded-lg text-[11px] font-bold text-slate-900 focus:outline-none focus:border-[#E31E24]" placeholder="e.g. Satish Kumar" />
+                                                        <input type="text" value={maskOwnerName(formData.ownerName)} readOnly className="w-full px-3 py-1.5 bg-slate-50 border border-slate-100 rounded-lg text-[11px] font-bold text-slate-900 focus:outline-none cursor-default" placeholder="e.g. Sxxxx Kxxxx" />
                                                     </motion.div>
                                                     <motion.div
                                                         variants={{
@@ -2419,16 +2831,6 @@ export default function ValuationWizardCard() {
                                                     >
                                                         <label className="text-[8px] font-bold text-slate-400 uppercase ml-1">{t("scrapFlow.fuel")}</label>
                                                         <input type="text" value={formData.fuel} onChange={(e) => setFormData({ ...formData, fuel: e.target.value })} className="w-full px-3 py-1.5 bg-slate-50 border border-slate-100 rounded-lg text-[11px] font-bold text-slate-900 focus:outline-none focus:border-[#E31E24]" placeholder="e.g. Petrol" />
-                                                    </motion.div>
-                                                    <motion.div
-                                                        variants={{
-                                                            hidden: { opacity: 0, y: 8 },
-                                                            show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 25 } }
-                                                        }}
-                                                        className="space-y-0.5 col-span-2 text-left"
-                                                    >
-                                                        <label className="text-[8px] font-bold text-slate-400 uppercase ml-1">Registered Address</label>
-                                                        <textarea rows={2} value={formData.address} onChange={(e) => setFormData({ ...formData, address: e.target.value })} className="w-full px-3 py-1.5 bg-slate-50 border border-slate-100 rounded-lg text-[11px] font-bold text-slate-900 focus:outline-none focus:border-[#E31E24] resize-none" placeholder="Registered Address" />
                                                     </motion.div>
                                                 </motion.div>
 
@@ -2441,18 +2843,6 @@ export default function ValuationWizardCard() {
                                                 >
                                                     {t("scrapFlow.confirmAndContinue")}
                                                 </motion.button>
-                                            </div>
-                                        )}
-
-                                        {step === 2 && (
-                                            <div className="space-y-5 text-center">
-                                                <div className="w-14 h-14 bg-red-50 rounded-2xl flex items-center justify-center mx-auto mb-3"><Car className="w-7 h-7 text-[#E31E24]" /></div>
-                                                <h3 className="text-xl font-bold text-slate-900">{t("scrapFlow.buyNewQuestion")}</h3>
-                                                <p className="text-slate-500 text-[11px] font-medium">{t("scrapFlow.buyNewSubtitle")}</p>
-                                                <div className="flex gap-3 max-w-md mx-auto justify-center">
-                                                    <button onClick={() => { setFormData({ ...formData, buyNew: "yes" }); nextStep("yes") }} className="w-1/2 py-2.5 border border-slate-100 rounded-xl font-bold text-sm text-slate-700 hover:border-[#E31E24] hover:bg-red-50 transition-all shadow-sm">Yes</button>
-                                                    <button onClick={() => { setFormData({ ...formData, buyNew: "no" }); nextStep("no") }} className="w-1/2 py-2.5 border border-slate-100 rounded-xl font-bold text-sm text-slate-700 hover:border-[#E31E24] hover:bg-red-50 transition-all shadow-sm">No</button>
-                                                </div>
                                             </div>
                                         )}
 
@@ -2709,73 +3099,105 @@ export default function ValuationWizardCard() {
                                             return (
                                                 <div className="space-y-3">
                                                     <div className="text-center space-y-1 mb-2">
-                                                        <span className="bg-red-50 text-red-600 border border-red-100 text-[9px] font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                                                            {t("header.stepProgress", { current: totalSteps, total: totalSteps })} — scrap Service 100%
-                                                        </span>
                                                         <h3 className="text-base sm:text-lg md:text-xl font-black text-slate-900 tracking-tight leading-tight mt-1">{t("scrapFlow.readyTitle")}</h3>
                                                         <div className="flex justify-center items-center py-2">
-                                                            <div className="w-full max-w-md bg-white border border-slate-200/80 rounded-[1rem] p-5 sm:p-6 flex flex-col justify-center items-center shadow-sm relative overflow-hidden">
+                                                            <div className="w-full max-w-2xl bg-white border border-slate-200/80 rounded-[1rem] p-4 sm:p-5 shadow-sm relative overflow-hidden">
                                                                 <div className="absolute top-0 right-0 w-24 h-24 bg-red-500/5 rounded-full blur-2xl pointer-events-none" />
 
-                                                                <div className="w-full flex flex-col items-center text-center space-y-3.5">
-                                                                    <div>
-                                                                        <h4 className="text-xs sm:text-sm font-black text-[#E31E24] uppercase tracking-wider mb-1">
-                                                                            {otpSent ? t("scrapFlow.verifyIdentity") : (formData.buyNew === "no" ? t("scrapFlow.unlockValuation") : t("scrapFlow.unlockCd"))}
-                                                                        </h4>
-                                                                        <p className="text-[11px] text-slate-500 font-semibold leading-relaxed max-w-xs mx-auto">
-                                                                            {otpSent
-                                                                                ? t("scrapFlow.enterOtpSent")
-                                                                                : (formData.buyNew === "no"
-                                                                                    ? t("scrapFlow.enterPhoneValuation")
-                                                                                    : t("scrapFlow.enterPhoneCd"))}
-                                                                        </p>
-                                                                    </div>
-
-                                                                    <div className="w-full space-y-2.5">
-                                                                        <div className="relative">
-                                                                            <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-slate-400 text-sm">+91</span>
-                                                                            <input
-                                                                                type="tel"
-                                                                                disabled={otpSent}
-                                                                                placeholder="10-digit number"
-                                                                                value={formData.phone}
-                                                                                onChange={(e) => setFormData({ ...formData, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
-                                                                                className="w-full pl-12 pr-4 py-2.5 bg-slate-50 border border-slate-200 focus:border-[#E31E24]/60 focus:bg-white rounded-lg text-base font-bold text-slate-900 focus:outline-none transition-all disabled:opacity-50"
-                                                                                maxLength={10}
-                                                                            />
+                                                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 sm:gap-5 items-center relative z-10">
+                                                                    {/* Left (Desktop) / Bottom (Mobile): Unlock Valuation & Benefits Form */}
+                                                                    <div className="sm:col-span-7 order-2 sm:order-1 w-full flex flex-col items-center sm:items-start text-center sm:text-left space-y-3">
+                                                                        <div>
+                                                                            <h4 className="text-xs sm:text-sm font-black text-[#E31E24] uppercase tracking-wider mb-1">
+                                                                                {otpSent ? t("scrapFlow.verifyIdentity") : (formData.buyNew === "no" ? t("scrapFlow.unlockValuation") : t("scrapFlow.unlockCd"))}
+                                                                            </h4>
+                                                                            <p className="text-[11px] text-slate-500 font-semibold leading-relaxed">
+                                                                                {otpSent
+                                                                                    ? t("scrapFlow.enterOtpSent")
+                                                                                    : (formData.buyNew === "no"
+                                                                                        ? t("scrapFlow.enterPhoneValuation")
+                                                                                        : t("scrapFlow.enterPhoneCd"))}
+                                                                            </p>
                                                                         </div>
 
-                                                                        {otpSent && (
-                                                                            <motion.div initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} className="space-y-1.5">
+                                                                        <div className="w-full space-y-2.5">
+                                                                            <div className="relative">
+                                                                                <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-slate-400 text-sm">+91</span>
                                                                                 <input
                                                                                     type="tel"
-                                                                                    placeholder={isSandboxMode ? "Use: 000000" : "••••••"}
-                                                                                    value={formData.otp}
-                                                                                    onChange={(e) => setFormData({ ...formData, otp: e.target.value.slice(0, 6) })}
-                                                                                    className="w-full px-3 py-2.5 bg-slate-50 border border-[#E31E24]/30 rounded-lg text-xl text-center font-black tracking-[0.35em] text-slate-900 focus:outline-none focus:border-[#E31E24]"
-                                                                                    maxLength={6}
-                                                                                    autoFocus
+                                                                                    disabled={otpSent}
+                                                                                    placeholder="10-digit number"
+                                                                                    value={formData.phone}
+                                                                                    onChange={(e) => setFormData({ ...formData, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
+                                                                                    className="w-full pl-12 pr-4 py-2.5 bg-slate-50 border border-slate-200 focus:border-[#E31E24]/60 focus:bg-white rounded-lg text-base font-bold text-slate-900 focus:outline-none transition-all disabled:opacity-50"
+                                                                                    maxLength={10}
                                                                                 />
-                                                                                {isSandboxMode && (
-                                                                                    <p className="text-[8px] text-amber-600 font-bold">⚡ Sandbox mode — enter 000000</p>
-                                                                                )}
-                                                                                <button
-                                                                                    onClick={() => { setOtpSent(false); setFormData({ ...formData, otp: "" }); setIsSandboxMode(false); }}
-                                                                                    className="text-[9px] font-bold text-slate-400 hover:text-[#E31E24] uppercase tracking-widest transition-colors"
-                                                                                    type="button"
-                                                                                >
-                                                                                    {t("scrapFlow.changeNumber")}
-                                                                                </button>
-                                                                            </motion.div>
-                                                                        )}
+                                                                            </div>
 
-                                                                        <button
-                                                                            disabled={(otpSent ? (formData.otp.length !== 6 && formData.otp.length !== 4) : formData.phone.length !== 10) || isSendingOtp || isVerifying}
-                                                                            onClick={otpSent ? handleVerifyOtp : handleSendOtp}
-                                                                            className="w-full py-2.5 bg-[#E31E24] hover:bg-red-600 text-white font-black rounded-lg shadow-md shadow-red-500/25 transition-all uppercase text-xs tracking-widest flex items-center justify-center gap-1.5"
-                                                                        >
-                                                                            {isSendingOtp || isVerifying ? <Loader2 className="w-4 h-4 animate-spin" /> : (otpSent ? t("scrapFlow.verifyAndCalculate") : t("scrapFlow.sendOtp"))}
-                                                                        </button>
+                                                                            {otpSent && (
+                                                                                <motion.div initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} className="space-y-1.5">
+                                                                                    <input
+                                                                                        ref={otpInputRef}
+                                                                                        type="tel"
+                                                                                        inputMode="numeric"
+                                                                                        autoComplete={isMobileDevice && (autoFillConsent === "listening" || autoFillConsent === "ready" || autoFillConsent === "filled") ? "one-time-code" : "off"}
+                                                                                        placeholder={isSandboxMode ? "Use: 000000" : "••••••"}
+                                                                                        value={formData.otp}
+                                                                                        onChange={(e) => setFormData({ ...formData, otp: e.target.value.replace(/\D/g, '').slice(0, 6) })}
+                                                                                        className="w-full px-3 py-2.5 bg-slate-50 border border-[#E31E24]/30 rounded-lg text-xl text-center font-black tracking-[0.35em] text-slate-900 focus:outline-none focus:border-[#E31E24]"
+                                                                                        maxLength={6}
+                                                                                        autoFocus
+                                                                                    />
+                                                                                    {isSandboxMode && (
+                                                                                        <p className="text-[8px] text-amber-600 font-bold">⚡ Sandbox mode — enter 000000</p>
+                                                                                    )}
+                                                                                    <button
+                                                                                        onClick={() => { setOtpSent(false); setFormData({ ...formData, otp: "" }); setIsSandboxMode(false); }}
+                                                                                        className="text-[9px] font-bold text-slate-400 hover:text-[#E31E24] uppercase tracking-widest transition-colors"
+                                                                                        type="button"
+                                                                                    >
+                                                                                        {t("scrapFlow.changeNumber")}
+                                                                                    </button>
+                                                                                </motion.div>
+                                                                            )}
+
+                                                                            <button
+                                                                                disabled={(otpSent ? (formData.otp.length !== 6 && formData.otp.length !== 4) : formData.phone.length !== 10) || isSendingOtp || isVerifying}
+                                                                                onClick={otpSent ? handleVerifyOtp : handleSendOtp}
+                                                                                className="w-full py-2.5 bg-[#E31E24] hover:bg-red-600 text-white font-black rounded-lg shadow-md shadow-red-500/25 transition-all uppercase text-xs tracking-widest flex items-center justify-center gap-1.5"
+                                                                            >
+                                                                                {isSendingOtp || isVerifying ? <Loader2 className="w-4 h-4 animate-spin" /> : (otpSent ? t("scrapFlow.verifyAndCalculate") : t("scrapFlow.sendOtp"))}
+                                                                            </button>
+                                                                        </div>
+                                                                    </div>
+
+                                                                    {/* Right (Desktop) / Top (Mobile): Blurred Valuation Number with Lock Overlay */}
+                                                                    <div className="sm:col-span-5 order-1 sm:order-2 bg-gradient-to-br from-[#162030] via-[#101826] to-[#0a0f18] rounded-xl p-4 sm:p-5 border border-slate-800 shadow-lg flex flex-col items-center justify-center text-center relative overflow-hidden w-full sm:h-full min-h-[125px] sm:min-h-[155px]">
+                                                                        <div className="absolute -top-8 -right-8 w-24 h-24 bg-emerald-500/15 rounded-full blur-2xl pointer-events-none" />
+                                                                        <div className="absolute -bottom-8 -left-8 w-24 h-24 bg-[#E31E24]/15 rounded-full blur-2xl pointer-events-none" />
+
+                                                                        <p className="text-[9px] font-black text-emerald-400 uppercase tracking-[0.18em] mb-1.5 sm:mb-2 relative z-10">
+                                                                            {t("evaluationFinalized.totalBenefit")}
+                                                                        </p>
+
+                                                                        {/* Blurred Valuation Figure + Centered Lock Badge */}
+                                                                        <div className="relative flex items-center justify-center py-2 px-3 my-0.5 sm:my-1">
+                                                                            <span
+                                                                                aria-hidden="true"
+                                                                                className="text-2xl sm:text-3xl font-black text-white tracking-tight blur-[4px] select-none pointer-events-none"
+                                                                            >
+                                                                                ₹{formatCurrency(grandTotalBenefit)}*
+                                                                            </span>
+                                                                            <div className="absolute inset-0 flex items-center justify-center">
+                                                                                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#E31E24] border-2 border-white/30 text-white flex items-center justify-center shadow-[0_0_20px_rgba(227,30,36,0.55)]">
+                                                                                    <Lock className="w-4 h-4 stroke-[2.5]" />
+                                                                                </div>
+                                                                            </div>
+                                                                        </div>
+
+                                                                        <p className="text-[10px] text-slate-400 font-semibold mt-1.5 sm:mt-2 relative z-10">
+                                                                            Verify phone to unlock exact value
+                                                                        </p>
                                                                     </div>
                                                                 </div>
                                                             </div>

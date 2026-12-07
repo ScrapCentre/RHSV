@@ -450,20 +450,39 @@ export default function HomexHero() {
                             transition={{ duration: 0.8, delay: 0.6 }}
                             className={`${plusJakartaSans.className} w-full max-w-[28rem]`}
                         >
-                            <div className="bg-white/95 p-2 sm:p-2.5 rounded-xl border border-[#E31E24]/20 shadow-[0_10px_30px_rgba(0,0,0,0.06)] hover:border-[#E31E24]/40 hover:shadow-[0_15px_40px_rgba(227,30,36,0.08)] transition-all duration-300">
+                            <motion.div
+                                animate={{
+                                    borderColor: [
+                                        "rgba(227, 30, 36, 0.22)",
+                                        "rgba(227, 30, 36, 0.7)",
+                                        "rgba(227, 30, 36, 0.22)",
+                                    ],
+                                    boxShadow: [
+                                        "0 0 0 0px rgba(227, 30, 36, 0), 0 8px 24px rgba(0, 0, 0, 0.05)",
+                                        "0 0 0 4px rgba(227, 30, 36, 0.14), 0 10px 28px rgba(227, 30, 36, 0.16)",
+                                        "0 0 0 0px rgba(227, 30, 36, 0), 0 8px 24px rgba(0, 0, 0, 0.05)",
+                                    ],
+                                }}
+                                transition={{
+                                    duration: 1.6,
+                                    repeat: Infinity,
+                                    ease: "easeInOut",
+                                }}
+                                className="bg-white/95 p-2 sm:p-2.5 rounded-xl border-[1.5px] border-[#E31E24]/30 focus-within:!border-[#E31E24]/80 transition-colors duration-300"
+                            >
                                 <form onSubmit={handleFetchData} className="relative flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                                     <div className="w-full sm:flex-1 flex items-center pl-2 pr-1 gap-2.5 py-1 sm:py-0">
                                         <div className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-lg bg-slate-50 shrink-0 border border-slate-100">
                                             <img src="/herologo.png" className="w-7 h-7 sm:w-8 sm:h-8 object-contain" alt="Registration Logo" />
                                         </div>
                                         <div className="flex flex-col items-start overflow-hidden w-full">
-                                            <span className="text-[11px] sm:text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">{t("hero.registrationLabel")}</span>
+                                            <span className="text-xs sm:text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-0.5">{t("hero.registrationLabel")}</span>
                                             <input
                                                 type="text"
                                                 placeholder={t("hero.registrationPlaceholder")}
                                                 value={vehicleNumber}
                                                 onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
-                                                className="w-full bg-transparent text-slate-800 font-bold text-sm sm:text-base focus:outline-none uppercase tracking-[0.08em] placeholder:text-xs sm:placeholder:text-sm placeholder:text-slate-300 placeholder:font-medium"
+                                                className="w-full bg-transparent text-slate-900 font-bold text-[15px] sm:text-[17px] focus:outline-none uppercase tracking-[0.08em] placeholder:text-sm sm:placeholder:text-[15px] placeholder:text-slate-400 placeholder:font-medium caret-[#E31E24]"
                                                 required
                                             />
                                         </div>
@@ -483,7 +502,7 @@ export default function HomexHero() {
                                         </div>
                                     </button>
                                 </form>
-                            </div>
+                            </motion.div>
 
                             {/* Buy a new vehicle link */}
                             <button

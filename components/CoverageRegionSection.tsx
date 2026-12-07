@@ -19,11 +19,11 @@ export default function CoverageRegionSection() {
     { en: "Lucknow", hi: "लखनऊ", href: "/vehicle-scrapping-services-lucknow" },
     { en: "Kannauj", hi: "कन्नौज", href: "/vehicle-scrapping-services-kannauj" },
     { en: "Etawah", hi: "इटावा", href: "/vehicle-scrapping-services-etawah" },
+    { en: "Auraiya", hi: "औरैया", href: "/vehicle-scrapping-services-auraiya" },
   ]
 
   const comingSoonCities = [
     { en: "Mainpuri", hi: "मैनपुरी" },
-    { en: "Auraiya", hi: "औरैया" },
     { en: "Firozabad", hi: "फिरोजाबाद" },
     { en: "Farrukhabad", hi: "फर्रुखाबाद" },
   ]

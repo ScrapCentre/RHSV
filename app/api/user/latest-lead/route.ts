@@ -22,9 +22,10 @@ export async function GET(req: NextRequest) {
     await connectToDatabase();
 
     const userId = (session.user as any).id;
+    const isValidObjectId = mongoose.Types.ObjectId.isValid(userId);
 
     // Fetch user details for phone fallback matching (handles leads submitted before log in)
-    const userDoc = await User.findById(userId).lean();
+    const userDoc = isValidObjectId ? await User.findById(userId).lean() : null;
     const userPhone = (userDoc as any)?.phone;
     const rawPhone = userPhone?.replace(/^\+91/, '');
 
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
     const query = {
       $or: [
         { userId: userId },
-        { userId: mongoose.Types.ObjectId.isValid(userId) ? new mongoose.Types.ObjectId(userId) : null }
+        { userId: isValidObjectId ? new mongoose.Types.ObjectId(userId) : null }
       ].filter(q => q.userId !== null)
     };
 

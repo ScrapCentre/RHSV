@@ -1,14 +1,18 @@
 "use client"
-import { motion, useInView } from "framer-motion"
-import { useRef } from "react"
-import { ArrowRight } from "lucide-react"
+import { motion, useInView, AnimatePresence } from "framer-motion"
+import { useRef, useState } from "react"
+import { ArrowRight, Phone, MessageCircle, MapPin } from "lucide-react"
 import ValuationWizardCard from "./ValuationWizardCard"
 import { useTranslations } from "next-intl"
+import { useParams } from "next/navigation"
 
 export default function ServicesSection() {
   const t = useTranslations("HomePage.services")
+  const params = useParams()
+  const isHindi = params?.locale === "hi"
   const containerRef = useRef<HTMLDivElement>(null)
   const isInView = useInView(containerRef, { once: false, amount: 0.1 })
+  const [showTeamModal, setShowTeamModal] = useState(false)
 
   return (
     <section id="services" className="bg-white py-12 md:py-16 relative overflow-hidden" ref={containerRef}>
@@ -118,26 +122,126 @@ export default function ServicesSection() {
 
         {/* ── Bottom Assistance ── */}
         <motion.div
-          className="mt-20 pt-10 border-t border-slate-100 flex flex-col md:flex-row items-center justify-between gap-6 px-5 sm:px-0"
+          className="mt-8 bg-[#E31E24] rounded-xl px-5 sm:px-6 py-3 sm:py-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-4 shadow-md shadow-red-500/20"
           initial={{ opacity: 0 }}
           animate={isInView ? { opacity: 1 } : { opacity: 0 }}
           transition={{ duration: 0.6, delay: 0.5 }}
         >
-          <div className="flex items-center gap-4 text-slate-500 text-sm font-medium">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            {t("support")}
+          <div className="flex items-center gap-3 text-white text-xs sm:text-sm font-bold">
+            <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse shrink-0" />
+            <span>{t("support")}</span>
           </div>
           
-          <a 
-            href="/contact" 
-            className="group flex items-center gap-3 px-8 py-4 bg-slate-900 text-white rounded-lg font-bold text-sm transition-all hover:bg-[#E31E24] shadow-lg shadow-slate-900/10 hover:shadow-red-500/20"
+          <button 
+            type="button"
+            onClick={() => setShowTeamModal(true)}
+            className="group inline-flex items-center justify-center gap-2.5 px-5 py-2.5 bg-white text-[#E31E24] hover:bg-red-50 rounded-lg font-extrabold text-xs sm:text-sm transition-all shadow-sm active:scale-[0.98] w-full sm:w-auto cursor-pointer"
           >
-            {t("assistanceLink")}
-            <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-          </a>
+            <span>{t("assistanceLink")}</span>
+            <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform shrink-0" />
+          </button>
         </motion.div>
 
       </div>
+
+      {/* Team Contact Modal */}
+      <AnimatePresence>
+        {showTeamModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setShowTeamModal(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0, y: 10 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.95, opacity: 0, y: 10 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-red-100 text-left relative"
+            >
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2">
+                  <div className="w-9 h-9 rounded-xl bg-red-50 text-[#E31E24] flex items-center justify-center font-bold">
+                    <Phone className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-black text-slate-900">
+                      {isHindi ? "हमारी टीम से संपर्क करें" : "Talk to Our Team"}
+                    </h3>
+                    <p className="text-xs text-slate-500 font-medium">Direct dispatch &amp; paperwork support</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowTeamModal(false)}
+                  className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="space-y-3 mb-6">
+                {/* Option 1: Direct Phone */}
+                <a
+                  href="tel:+919839447733"
+                  className="flex items-center justify-between p-3.5 rounded-2xl bg-red-50/60 hover:bg-red-50 border border-red-100 text-slate-900 transition-colors"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-[#E31E24] text-white flex items-center justify-center shrink-0">
+                      <Phone className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Direct Hotline</div>
+                      <div className="text-sm font-black text-slate-900">+91-9839447733</div>
+                    </div>
+                  </div>
+                  <span className="text-xs font-bold text-[#E31E24]">Call Now →</span>
+                </a>
+
+                {/* Option 2: WhatsApp Chat */}
+                <a
+                  href="https://wa.me/919839447733?text=Hello%20ScrapCentre,%20I%20have%20a%20vehicle%20to%20scrap."
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 hover:bg-red-50/40 border border-slate-200 hover:border-red-200 text-slate-900 transition-colors"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+                      <MessageCircle className="w-4 h-4 text-[#E31E24]" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">WhatsApp Dispatch</div>
+                      <div className="text-sm font-black text-slate-900">Chat with RVSF Specialist</div>
+                    </div>
+                  </div>
+                  <span className="text-xs font-bold text-slate-700">Open Chat →</span>
+                </a>
+
+                {/* Option 3: Facility Address */}
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
+                  <div className="font-bold text-slate-500 uppercase tracking-wider mb-1 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-[#E31E24]" />
+                    <span>Authorised RVSF Location</span>
+                  </div>
+                  <div className="font-semibold text-slate-800 leading-snug">
+                    26-A &amp; B, Block-E, Panki, Kalpi Road, Kanpur - 208020
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowTeamModal(false)}
+                className="w-full py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   )
 }
